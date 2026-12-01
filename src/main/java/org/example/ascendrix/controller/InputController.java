@@ -1,13 +1,6 @@
 package org.example.ascendrix.controller;
 
-import javafx.application.Platform;
-import javafx.beans.value.ChangeListener;
-import javafx.event.Event;
-import javafx.event.EventHandler;
-import javafx.scene.Scene;
-import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyEvent;
-import javafx.stage.Window;
+import org.example.ascendrix.model.input.GameKey;
 import org.example.ascendrix.model.input.InputBuffer;
 import org.example.ascendrix.model.input.KeyBindingConfig;
 import org.example.ascendrix.model.input.KeyBindingConfig.InputAction;
@@ -34,18 +27,6 @@ public class InputController {
     private boolean hardDrop;
     private boolean hold;
 
-    private Scene attachedScene;
-    private Window attachedWindow;
-
-    private final EventHandler<KeyEvent> keyPressedFilter = this::handleKeyPressed;
-    private final EventHandler<KeyEvent> keyReleasedFilter = this::handleKeyReleased;
-    private final EventHandler<KeyEvent> keyTypedBlocker = Event::consume;
-    private final ChangeListener<Boolean> focusListener = (obs, wasFocused, isFocused) -> {
-        if (!isFocused) {
-            resetState(); // Prevents stuck DAS/ARR if Alt+Tab or an OS popup steals focus
-        }
-    };
-
     public InputController(KeyBindingConfig bindingConfig, StorageController storageController) {
         this.bindingConfig = bindingConfig;
         this.storageController = storageController;
@@ -62,20 +43,20 @@ public class InputController {
         resetState();
     }
 
-    public void bindKey(InputAction action, KeyCode newKey) {
-        if (action == null || newKey == null) return;
-        bindingConfig.bind(action, newKey.name());
+    public void detachSession() {
+        resetState();
+        this.session = null;
+        this.inputBuffer = null;
+    }
+
+    public void bindKey(InputAction action, GameKey newKey) {
+        if (action == null || newKey == null || newKey == GameKey.UNKNOWN) return;
+        bindingConfig.bind(action, newKey);
         storageController.saveKeybinds(bindingConfig);
     }
 
-    public KeyCode getKeyForAction(InputAction action) {
-        String keyName = bindingConfig.getKeyName(action);
-        if (keyName == null) return null;
-        try {
-            return KeyCode.valueOf(keyName);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+    public GameKey getKeyForAction(InputAction action) {
+        return bindingConfig.getKeyForAction(action);
     }
 
     public void resetDefaultBindings() {
@@ -83,79 +64,30 @@ public class InputController {
         storageController.saveKeybinds(bindingConfig);
     }
 
-    /* ========================== SCENE LISTENER BINDING ========================== */
+    /* ========================== SDL3 RAW KEY EVENTS ========================== */
 
-    public void attach(Scene scene) {
-        detach();
-        this.attachedScene = scene;
-
-        // 1. Suppress JavaFX IME composition & character translation on the game scene
-        scene.getRoot().setInputMethodRequests(null);
-        scene.addEventFilter(KeyEvent.KEY_TYPED, keyTypedBlocker);
-
-        // 2. Capture raw key transitions before Scene focus traversal (Tab/Arrows/Space/Alt)
-        scene.addEventFilter(KeyEvent.KEY_PRESSED, keyPressedFilter);
-        scene.addEventFilter(KeyEvent.KEY_RELEASED, keyReleasedFilter);
-
-        // 3. Reset held keys immediately if the window loses focus
-        bindWindowFocusGuard(scene.getWindow());
-        scene.windowProperty().addListener((obs, oldWin, newWin) -> bindWindowFocusGuard(newWin));
-
-        Platform.runLater(() -> {
-            scene.getRoot().requestFocus();
-            RawInputHandler.enableForWindow(scene.getWindow());
-        });
-    }
-
-    public void detach() {
-        if (attachedScene != null) {
-            attachedScene.removeEventFilter(KeyEvent.KEY_TYPED, keyTypedBlocker);
-            attachedScene.removeEventFilter(KeyEvent.KEY_PRESSED, keyPressedFilter);
-            attachedScene.removeEventFilter(KeyEvent.KEY_RELEASED, keyReleasedFilter);
-            attachedScene = null;
-        }
-        if (attachedWindow != null) {
-            attachedWindow.focusedProperty().removeListener(focusListener);
-            attachedWindow = null;
-        }
-    }
-
-    private void bindWindowFocusGuard(Window window) {
-        if (attachedWindow != null) {
-            attachedWindow.focusedProperty().removeListener(focusListener);
-        }
-        attachedWindow = window;
-        if (attachedWindow != null) {
-            attachedWindow.focusedProperty().addListener(focusListener);
-        }
-    }
-
-    private void handleKeyPressed(KeyEvent e) {
+    public void onKeyDown(GameKey key, boolean isRepeat, long timestampNs) {
+        if (isRepeat || key == null || key == GameKey.UNKNOWN) return;
         if (session == null || inputBuffer == null) return;
 
-        long nowNs = System.nanoTime();
-        KeyCode code = e.getCode();
-        handleDebugShortcuts(code);
+        handleDebugShortcuts(key);
 
-        InputAction action = bindingConfig.getActionForKey(code.name());
+        InputAction action = bindingConfig.getActionForKey(key);
         if (action == null) return;
-
-        // Consume bound game keys so UI focus navigation or mnemonics never trigger
-        e.consume();
 
         switch (action) {
             case LEFT -> {
                 if (!left) {
                     left = true;
                     lastWasLeft = true;
-                    inputBuffer.enqueueAction(InputAction.LEFT, nowNs);
+                    inputBuffer.enqueueAction(InputAction.LEFT, timestampNs);
                 }
             }
             case RIGHT -> {
                 if (!right) {
                     right = true;
                     lastWasLeft = false;
-                    inputBuffer.enqueueAction(InputAction.RIGHT, nowNs);
+                    inputBuffer.enqueueAction(InputAction.RIGHT, timestampNs);
                 }
             }
             case SOFT_DROP -> softDrop = true;
@@ -164,47 +96,44 @@ public class InputController {
                 if (!rotateCCW) {
                     rotateCCW = true;
                     lastRotationHeld = RotationDirection.CCW;
-                    inputBuffer.enqueueAction(InputAction.ROTATE_CCW, nowNs);
+                    inputBuffer.enqueueAction(InputAction.ROTATE_CCW, timestampNs);
                 }
             }
             case ROTATE_CW -> {
                 if (!rotateCW) {
                     rotateCW = true;
                     lastRotationHeld = RotationDirection.CW;
-                    inputBuffer.enqueueAction(InputAction.ROTATE_CW, nowNs);
+                    inputBuffer.enqueueAction(InputAction.ROTATE_CW, timestampNs);
                 }
             }
             case ROTATE_180 -> {
                 if (!rotate180) {
                     rotate180 = true;
                     lastRotationHeld = RotationDirection.FLIP;
-                    inputBuffer.enqueueAction(InputAction.ROTATE_180, nowNs);
+                    inputBuffer.enqueueAction(InputAction.ROTATE_180, timestampNs);
                 }
             }
             case HOLD -> {
                 if (!hold) {
                     hold = true;
                     inputBuffer.bufferHold();
-                    inputBuffer.enqueueAction(InputAction.HOLD, nowNs);
+                    inputBuffer.enqueueAction(InputAction.HOLD, timestampNs);
                 }
             }
             case HARD_DROP -> {
                 if (!hardDrop) {
                     hardDrop = true;
-                    inputBuffer.enqueueAction(InputAction.HARD_DROP, nowNs);
+                    inputBuffer.enqueueAction(InputAction.HARD_DROP, timestampNs);
                 }
             }
         }
     }
 
-    private void handleKeyReleased(KeyEvent e) {
-        if (inputBuffer == null) return;
+    public void onKeyUp(GameKey key) {
+        if (key == null || key == GameKey.UNKNOWN || inputBuffer == null) return;
 
-        long nowNs = System.nanoTime();
-        InputAction action = bindingConfig.getActionForKey(e.getCode().name());
+        InputAction action = bindingConfig.getActionForKey(key);
         if (action == null) return;
-
-        e.consume();
 
         switch (action) {
             case LEFT -> {
@@ -239,39 +168,9 @@ public class InputController {
 
     /* ========================== BUFFER & STATE HELPERS ========================== */
 
-    private void updateDirectionBuffer(long nowNs) {
-        if (inputBuffer == null) return;
-        int dir = 0;
-        if (left && right) {
-            dir = lastWasLeft ? -1 : 1;
-        } else if (left) {
-            dir = -1;
-        } else if (right) {
-            dir = 1;
-        }
-
-        if (dir != 0) {
-            inputBuffer.bufferDirection(dir, nowNs);
-            if (isPieceControllable()) {
-                inputBuffer.markDirectionConsumed();
-            }
-        } else {
-            inputBuffer.clearDirection();
-        }
-    }
-
-    private void updateRotationBuffer(long nowNs) {
-        if (inputBuffer == null) return;
-        RotationDirection held = getHeldIRS();
-        inputBuffer.bufferRotation(held != null ? held : RotationDirection.NONE);
-        if (held != null && isPieceControllable()) {
-            inputBuffer.markRotationConsumed();
-        }
-    }
-
-    private void handleDebugShortcuts(KeyCode code) {
-        if (session.getRuleset() == null) return;
-        switch (code) {
+    private void handleDebugShortcuts(GameKey key) {
+        if (session == null || session.getRuleset() == null) return;
+        switch (key) {
             case F1 -> session.getRuleset().debugSetLevel(199);
             case F2 -> session.getRuleset().debugSetLevel(499);
             case F3 -> session.getRuleset().debugSetLevel(899);
@@ -283,13 +182,6 @@ public class InputController {
 
     private boolean isSessionActive() {
         return session != null && (session.getPhase().isPlayable() || session.isSpawning());
-    }
-
-    private boolean isPieceControllable() {
-        return session != null
-                && session.getPhase().isPlayable()
-                && !session.isSpawning()
-                && !session.isWaitingForClearAnim();
     }
 
     public RotationDirection getHeldIRS() {

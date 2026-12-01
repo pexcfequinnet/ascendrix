@@ -1,6 +1,5 @@
 package org.example.ascendrix.view.render;
 
-import javafx.scene.canvas.GraphicsContext;
 import org.example.ascendrix.model.mode.GameMode;
 import org.example.ascendrix.model.mode.ModeRuleset;
 import org.example.ascendrix.model.state.GameTimer;
@@ -21,12 +20,12 @@ public class HUDRenderDispatcher {
         renderers.put(GameMode.OVERDRIVE, new OverdriveHUDRenderer());
     }
 
-    public void render(GraphicsContext gc, ModeRuleset ruleset, GameTimer timer, long now) {
+    public void render(Sdl3UiRenderer ui, ModeRuleset ruleset, GameTimer timer, long now) {
         if (ruleset == null) return;
 
         ModeHUDRenderer renderer = renderers.get(ruleset.getMode());
         if (renderer != null) {
-            renderer.render(gc, ruleset, timer, now);
+            renderer.render(ui, ruleset, timer, now);
         }
     }
 }

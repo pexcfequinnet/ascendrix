@@ -175,4 +175,8 @@ public class FadeMap {
     public RollPhase getPhase() {
         return phase;
     }
+
+    public RollPhase getRollPhase() {
+        return null;
+    }
 }

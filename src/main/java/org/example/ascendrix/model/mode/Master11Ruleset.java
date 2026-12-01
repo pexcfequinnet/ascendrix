@@ -9,10 +9,7 @@ import org.example.ascendrix.model.mechanics.MovementProcessor;
 import org.example.ascendrix.model.mechanics.rotation.RotationSystem;
 import org.example.ascendrix.model.mechanics.rotation.SRS;
 import org.example.ascendrix.model.mechanics.rotation.SpinType;
-import org.example.ascendrix.model.mode.shared.GarbageSpawner;
-import org.example.ascendrix.model.mode.shared.Master11Grade;
-import org.example.ascendrix.model.mode.shared.Master11GradeTracker;
-import org.example.ascendrix.model.mode.shared.ModeTables;
+import org.example.ascendrix.model.mode.shared.*;
 import org.example.ascendrix.model.piece.TetrominoQueue;
 import org.example.ascendrix.model.state.GameSession;
 import org.example.ascendrix.model.state.GameSession.GameResult;
@@ -62,6 +59,7 @@ public class Master11Ruleset extends BaseModeRuleset {
         this.handlingConfig = handlingConfig;
         applySpeedTierPhysics(1);
         syncHUDState(0L, 0L);
+
     }
 
     public static Master11Ruleset create() {
@@ -113,7 +111,7 @@ public class Master11Ruleset extends BaseModeRuleset {
         }
 
         long elapsedNs = session.getTimer().getElapsedNs(eventNow);
-        checkSectionTransition(elapsedNs, eventNow);
+        checkSectionTransition(session, elapsedNs, eventNow);
         ModeTables.applyMaster11ARE(are, currentSpdLv);
         lockDelay.setLockNs(ModeTables.getMaster11LockDelay(currentSpdLv));
         syncHUDState(eventNow, session.getTimer().getElapsedMs(eventNow));
@@ -123,7 +121,7 @@ public class Master11Ruleset extends BaseModeRuleset {
     public void onPiecePlaced(GameSession session) {
         long eventNow = currentNow();
         long elapsedNs = session.getTimer().getElapsedNs(eventNow);
-        checkSectionTransition(elapsedNs, eventNow);
+        checkSectionTransition(session, elapsedNs, eventNow);
     }
 
     @Override
@@ -149,13 +147,13 @@ public class Master11Ruleset extends BaseModeRuleset {
 
             if (checkTorikanGate(previousLevel, elapsedMs, session)) {
                 long elapsedNs = session.getTimer().getElapsedNs(eventNow);
-                checkSectionTransition(elapsedNs, eventNow);
+                checkSectionTransition(session, elapsedNs, eventNow);
                 syncHUDState(eventNow, elapsedMs);
                 return;
             }
 
             long elapsedNs = session.getTimer().getElapsedNs(eventNow);
-            checkSectionTransition(elapsedNs, eventNow);
+            checkSectionTransition(session, elapsedNs, eventNow);
             checkRollTransition(session, eventNow);
         }
 
@@ -186,7 +184,7 @@ public class Master11Ruleset extends BaseModeRuleset {
         return false;
     }
 
-    private void checkSectionTransition(long elapsedNs, long now) {
+    private void checkSectionTransition(GameSession session, long elapsedNs, long now) {
         int currentSection = level / 100;
         if (currentSection <= lastSection) return;
 
@@ -197,6 +195,11 @@ public class Master11Ruleset extends BaseModeRuleset {
             boolean regret = gradeTracker.onSectionCompleted(completedSectionStart, sectionDurationNs);
             if (regret) {
                 regretDisplayTime = now;
+            }
+            if (session != null) {
+                session.emitSoundCue(regret
+                        ? GameSession.SoundCue.REGRET
+                        : GameSession.SoundCue.SECTION_CLEAR);
             }
 
             sectionStartTimeNs = elapsedNs;
@@ -217,6 +220,7 @@ public class Master11Ruleset extends BaseModeRuleset {
         rollStartTime = now;
         session.getTimer().pause();
         garbageSpawner.reset();
+        session.emitSoundCue(GameSession.SoundCue.ROLL_START);
 
         currentSpdLv = ModeTables.getMaster11SpeedLevel(MAX_LEVEL);
         applySpeedTierPhysics(currentSpdLv);
@@ -327,4 +331,6 @@ public class Master11Ruleset extends BaseModeRuleset {
     public int getLevel()                         { return level; }
     public int getCurrentSpeedLevel()             { return currentSpdLv; }
     public Master11GradeTracker getGradeTracker() { return gradeTracker; }
+
+
 }

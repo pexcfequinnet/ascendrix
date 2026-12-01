@@ -1,86 +1,82 @@
 package org.example.ascendrix.view.render;
 
-import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.paint.Color;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
-import javafx.scene.text.TextAlignment;
 import org.example.ascendrix.model.mode.ModeRuleset;
 import org.example.ascendrix.model.mode.SprintRuleset;
 import org.example.ascendrix.model.state.GameTimer;
 import org.example.ascendrix.model.state.HUDState;
+import org.example.ascendrix.view.render.Sdl3UiRenderer.Align;
 
 import java.util.Locale;
 
 public class SprintHUDRenderer extends BaseHUDRenderer {
 
-    private static final int STATS_ANCHOR_X = 300;
-    private static final int RIGHT_X = 750;
-    private static final int START_Y = 560;
-    private static final int SPACING = 35;
+    private static final int SPRINT_GREEN = 0x4ADE80FF;
+    private static final int PPS_CYAN     = 0x06B6D4FF;
 
     @Override
-    public void render(GraphicsContext gc, ModeRuleset ruleset, GameTimer timer, long now) {
+    public void render(Sdl3UiRenderer ui, ModeRuleset ruleset, GameTimer timer, long now) {
         HUDState hud = ruleset.getHUDState();
         if (hud == null) return;
 
-        // Shared callouts
-        renderClearNotification(gc, hud, now);
-        renderB2BStreak(gc, hud);
+        // 1. Shared Upper-Left Callouts (Clear Notification & B2B Streak)
+        renderClearNotification(ui, hud, now);
+        renderB2BStreak(ui, hud);
 
-        // Sprint left panel: Lines + Progress Bar
+        // 2. Bottom-Left Panel: Lines + Progress Bar anchored to BOARD_BOTTOM & LEFT_PANEL_LEFT
         int cleared = hud.getLevel();
         int target = Math.max(1, hud.getNextLevel());
+        float progress = Math.max(0f, Math.min(1f, (float) cleared / target));
 
-        gc.save();
-        gc.setTextAlign(TextAlignment.RIGHT);
+        float cardW = SIDE_PANEL_W;
+        float leftCardH = 148f;
+        float leftCardX = LEFT_PANEL_LEFT;
+        float leftCardY = BOARD_BOTTOM - leftCardH;
 
-        gc.setFill(Color.LIGHTGREEN);
-        gc.setFont(Font.font("System", FontWeight.BOLD, 26));
-        gc.fillText("SPRINT", STATS_ANCHOR_X, START_Y);
+        ui.fillRect(leftCardX, leftCardY, cardW, leftCardH, Sdl3UiRenderer.CARD_BG);
+        ui.strokeRect(leftCardX, leftCardY, cardW, leftCardH, 1.5f, Sdl3UiRenderer.BORDER_SUBTLE);
+        ui.fillRect(leftCardX, leftCardY, cardW, 4f, SPRINT_GREEN);
 
-        gc.setFill(Color.LIGHTGRAY);
-        gc.setFont(Font.font("Monospace", FontWeight.BOLD, 18));
-        gc.fillText("Lines: ", STATS_ANCHOR_X - 100, START_Y + SPACING);
+        ui.drawText("SPRINT", LEFT_CENTER_X, leftCardY + 14f, 18f, SPRINT_GREEN, Align.CENTER);
 
-        gc.setFill(Color.WHITE);
-        gc.fillText(cleared + " / " + target, STATS_ANCHOR_X, START_Y + SPACING);
+        float pad = 14f;
+        float labelX = leftCardX + pad;
+        float valueX = leftCardX + cardW - pad;
+        float linesY = leftCardY + 54f;
 
-        double progress = Math.min(1.0, (double) cleared / target);
-        int barWidth = 160;
-        gc.setFill(Color.rgb(40, 40, 40));
-        gc.fillRoundRect(STATS_ANCHOR_X - barWidth, START_Y + SPACING + 15, barWidth, 8, 4, 4);
-        if (progress > 0) {
-            gc.setFill(Color.LIGHTGREEN);
-            gc.fillRoundRect(STATS_ANCHOR_X - barWidth, START_Y + SPACING + 15, barWidth * progress, 8, 4, 4);
+        ui.drawText("LINES", labelX, linesY, 13f, Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
+        ui.drawText(cleared + " / " + target, valueX, linesY - 2f, 17f,
+                Sdl3UiRenderer.TEXT_PRIMARY, Align.RIGHT);
+
+        float barW = cardW - pad * 2f;
+        float barH = 10f;
+        float barY = linesY + 34f;
+        ui.fillRect(labelX, barY, barW, barH, 0x1E293BFF);
+        if (progress > 0f) {
+            ui.fillRect(labelX, barY, barW * progress, barH, SPRINT_GREEN);
         }
-        gc.restore();
 
-        // Sprint right panel: Elapsed Clock + PPS
+        // 3. Bottom-Right Panel: Elapsed Clock + PPS anchored to BOARD_BOTTOM & RIGHT_PANEL_LEFT
         long elapsedMs = (timer != null) ? timer.getElapsedMs(now) : hud.getTimeMs();
         int piecesPlaced = (ruleset instanceof SprintRuleset sprint) ? sprint.getPiecesPlaced() : 0;
         double pps = (elapsedMs > 0L) ? (piecesPlaced * 1000.0) / elapsedMs : 0.0;
 
-        gc.save();
-        gc.setTextAlign(TextAlignment.LEFT);
+        float rightCardH = 156f;
+        float rightCardX = RIGHT_PANEL_LEFT;
+        float rightCardY = BOARD_BOTTOM - rightCardH;
 
-        gc.setFill(Color.LIGHTGRAY);
-        gc.setFont(Font.font("System", FontWeight.BOLD, 22));
-        gc.fillText("TIME", RIGHT_X, START_Y);
+        ui.fillRect(rightCardX, rightCardY, cardW, rightCardH, Sdl3UiRenderer.CARD_BG);
+        ui.strokeRect(rightCardX, rightCardY, cardW, rightCardH, 1.5f, Sdl3UiRenderer.BORDER_SUBTLE);
 
-        gc.setFill(Color.WHITE);
-        gc.setFont(Font.font("Monospace", FontWeight.BOLD, 36));
-        gc.fillText(formatTime(elapsedMs), RIGHT_X, START_Y + SPACING + 10);
+        ui.drawText("TIME", RIGHT_CENTER_X, rightCardY + 14f, 13f,
+                Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
+        ui.drawText(formatTime(elapsedMs), RIGHT_CENTER_X, rightCardY + 36f, 22f,
+                Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
 
-        int ppsY = START_Y + SPACING + 55;
-        gc.setFill(Color.LIGHTGRAY);
-        gc.setFont(Font.font("System", FontWeight.BOLD, 18));
-        gc.fillText("PPS", RIGHT_X, ppsY);
+        ui.fillRect(rightCardX + pad, rightCardY + 74f, cardW - pad * 2f, 1f, Sdl3UiRenderer.BORDER_SUBTLE);
 
-        gc.setFill(Color.web("#00C8C8"));
-        gc.setFont(Font.font("Monospace", FontWeight.BOLD, 28));
-        gc.fillText(String.format(Locale.US, "%.2f", pps), RIGHT_X, ppsY + 32);
-
-        gc.restore();
+        ui.drawText("PPS", RIGHT_CENTER_X, rightCardY + 86f, 13f,
+                Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
+        ui.drawText(String.format(Locale.US, "%.2f", pps), RIGHT_CENTER_X, rightCardY + 110f, 22f,
+                PPS_CYAN, Align.CENTER);
     }
 }

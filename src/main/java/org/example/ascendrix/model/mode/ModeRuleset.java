@@ -7,6 +7,7 @@ import org.example.ascendrix.model.mechanics.LockDelay;
 import org.example.ascendrix.model.mechanics.MovementProcessor;
 import org.example.ascendrix.model.mechanics.rotation.RotationSystem;
 import org.example.ascendrix.model.mechanics.rotation.SpinType;
+import org.example.ascendrix.model.mode.shared.RollPhase;
 import org.example.ascendrix.model.piece.TetrominoQueue;
 import org.example.ascendrix.model.state.GameSession;
 import org.example.ascendrix.model.state.GameSession.GameResult;
@@ -39,6 +40,10 @@ public interface ModeRuleset {
                         int dropRows,
                         TetrominoQueue.DropType dropType,
                         GameSession session);
+    default int getSpeedLevel() {
+        return 1;
+    }
+
 
     /* ========================== CAPABILITIES & MODIFIERS ========================== */
 
@@ -49,7 +54,7 @@ public interface ModeRuleset {
     default boolean isRollActive()         { return false; }
     default boolean isDecolorActive()      { return false; }
     default boolean isInvisible()          { return false; }
-
+    default RollPhase getRollPhase()       { return RollPhase.NORMAL; }
     default FadeMap getFadeMap()           { return null; }
 
     default void debugSetLevel(int level)  {}

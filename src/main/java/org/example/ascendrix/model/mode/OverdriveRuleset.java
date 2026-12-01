@@ -122,7 +122,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
         }
 
         double elapsedSeconds = session.getTimer().getElapsedSeconds(eventNow);
-        checkSectionTransition(elapsedSeconds, eventNow);
+        checkSectionTransition(session, elapsedSeconds, eventNow);
         ModeTables.applyOverdriveARE(are, level);
         lockDelay.setLockNs(ModeTables.getOverdriveLockDelay(level));
         syncHUDState(eventNow, session.getTimer().getElapsedMs(eventNow));
@@ -143,7 +143,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
         }
 
         double elapsedSeconds = session.getTimer().getElapsedSeconds(eventNow);
-        checkSectionTransition(elapsedSeconds, eventNow);
+        checkSectionTransition(session, elapsedSeconds, eventNow);
     }
 
     @Override
@@ -170,13 +170,13 @@ public class OverdriveRuleset extends BaseModeRuleset {
             // Evaluate Torikan gate when crossing 499 -> 500 or 999 -> 1000
             if (checkTorikanGate(previousLevel, elapsedMs, session)) {
                 double elapsedSeconds = session.getTimer().getElapsedSeconds(eventNow);
-                checkSectionTransition(elapsedSeconds, eventNow);
+                checkSectionTransition(session, elapsedSeconds, eventNow);
                 syncHUDState(eventNow, elapsedMs);
                 return;
             }
 
             double elapsedSeconds = session.getTimer().getElapsedSeconds(eventNow);
-            checkSectionTransition(elapsedSeconds, eventNow);
+            checkSectionTransition(session, elapsedSeconds, eventNow);
             checkRollTransition(session, eventNow);
         }
 
@@ -201,19 +201,27 @@ public class OverdriveRuleset extends BaseModeRuleset {
         return false;
     }
 
-    private void checkSectionTransition(double elapsedSeconds, long now) {
+    private void checkSectionTransition(GameSession session, double elapsedSeconds, long now) {
         int currentSection = level / 100;
         if (currentSection <= lastSection) return;
 
         double sectionTime = elapsedSeconds - sectionStartTime;
         int completedIdx = sectionTracker.getSectionIndex(lastSection * 100);
 
+        boolean regret = false;
         if (completedIdx != -1) {
             OverdriveSectionTracker.SectionResult result =
                     sectionTracker.evaluate(completedIdx, sectionTime, gradeTracker);
             if (result == OverdriveSectionTracker.SectionResult.REGRET) {
                 regretDisplayTime = now;
+                regret = true;
             }
+        }
+
+        if (session != null) {
+            session.emitSoundCue(regret
+                    ? GameSession.SoundCue.REGRET
+                    : GameSession.SoundCue.SECTION_CLEAR);
         }
 
         lastSection = currentSection;
@@ -242,6 +250,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
         rollStartTime = now;
         session.getTimer().pause();
         garbageSpawner.reset();
+        session.emitSoundCue(GameSession.SoundCue.ROLL_START);
 
         fadeMap.triggerBoardFade(Board.ROWS, RollPhase.INVISIBLE, now);
         updateAllPhysics(MAX_LEVEL);

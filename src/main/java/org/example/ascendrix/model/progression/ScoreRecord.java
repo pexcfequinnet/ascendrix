@@ -6,13 +6,6 @@ public class ScoreRecord {
     private final String displayValue; // Primary metric (or empty for SPRINT)
     private final long elapsedMs;      // Run duration in ms across all modes
 
-    @SuppressWarnings("unused")
-    private ScoreRecord() {
-        this.playerName = "UNNAMED";
-        this.sortValue = 0L;
-        this.displayValue = "";
-        this.elapsedMs = 0L;
-    }
 
     public ScoreRecord(String playerName, long sortValue, String displayValue) {
         this(playerName, sortValue, displayValue, 0L);

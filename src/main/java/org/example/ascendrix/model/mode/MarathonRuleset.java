@@ -206,8 +206,12 @@ public class MarathonRuleset extends BaseModeRuleset {
         linesCleared += lines;
         int newLevel = Math.min(MAX_LEVEL, (linesCleared / LINES_PER_LEVEL) + 1);
         if (newLevel != level) {
+            boolean leveledUp = newLevel > level;
             level = newLevel;
             onLevelChanged(level);
+            if (leveledUp && session != null && linesCleared < targetLines) {
+                session.emitSoundCue(GameSession.SoundCue.LEVEL_UP);
+            }
         }
 
         // 2. Update Back-to-Back streak

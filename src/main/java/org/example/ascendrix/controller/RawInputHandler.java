@@ -1,8 +1,11 @@
 package org.example.ascendrix.controller;
 
-import javafx.stage.Window;
-
-import java.lang.foreign.*;
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SymbolLookup;
+import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -12,8 +15,7 @@ public final class RawInputHandler {
     private RawInputHandler() {}
 
     /**
-     * Call at the very start of main() before Application.launch()
-     * so Linux GTK/X11 skips IBus/Fcitx IM initialization for this process.
+     * Optional early-startup hint so Linux toolkits skip IBus/Fcitx IM initialization.
      */
     public static void disableLinuxImeEnvironment() {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
@@ -33,7 +35,6 @@ public final class RawInputHandler {
                 setEnvVar(setenv, arena, "XMODIFIERS", "@im=none");
             }
         } catch (Throwable ignored) {
-            // Safe fallback if native access flag is not passed
         }
     }
 
@@ -44,12 +45,9 @@ public final class RawInputHandler {
     }
 
     /**
-     * Detaches the OS IME context from the active JavaFX Stage.
-     * On Windows: calls ImmAssociateContext(hwnd, NULL) so IMEs (Unikey, MS IME, etc.)
-     * cannot swallow keys or turn them into VK_PROCESSKEY.
+     * Detaches the Windows IME context from the active foreground window handle.
      */
-    public static void enableForWindow(Window window) {
-        if (window == null) return;
+    public static void disableActiveWindowIme() {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (!os.contains("win")) return;
 
@@ -69,11 +67,9 @@ public final class RawInputHandler {
 
             MemorySegment hwnd = (MemorySegment) getActiveWindow.invokeExact();
             if (hwnd != null && !hwnd.equals(MemorySegment.NULL)) {
-                // Passing NULL as HIMC completely disables IME for this window handle
                 MemorySegment ignored = (MemorySegment) immAssociateContext.invokeExact(hwnd, MemorySegment.NULL);
             }
         } catch (Throwable ignored) {
-            // Safe fallback if --enable-native-access=ALL-UNNAMED is omitted
         }
     }
 }

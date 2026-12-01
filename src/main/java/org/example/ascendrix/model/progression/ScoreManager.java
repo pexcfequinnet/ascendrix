@@ -50,10 +50,7 @@ public class ScoreManager {
 
     public List<ScoreRecord> getTopScores(String modeStr) {
         List<ScoreRecord> scores = allScores.get(modeStr);
-        if (scores == null) {
-            return Collections.emptyList();
-        }
-        return Collections.unmodifiableList(scores);
+        return (scores == null) ? Collections.emptyList() : Collections.unmodifiableList(scores);
     }
 
     public Optional<ScoreRecord> getBestScore(String modeStr) {
@@ -61,7 +58,7 @@ public class ScoreManager {
         if (scores == null || scores.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(scores.get(0));
+        return Optional.of(scores.getFirst());
     }
 
     public Map<String, List<ScoreRecord>> getAllScoresSnapshot() {

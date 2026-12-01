@@ -5,6 +5,9 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import org.example.ascendrix.model.input.KeyBindingConfig;
 import org.example.ascendrix.model.mechanics.HandlingConfig;
+import org.example.ascendrix.model.mode.GameMode;
+import org.example.ascendrix.model.progression.GraphicsBackend;
+import org.example.ascendrix.model.progression.PlayerProfile;
 import org.example.ascendrix.model.progression.ScoreManager;
 import org.example.ascendrix.model.progression.ScoreRecord;
 
@@ -16,157 +19,288 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 public class StorageController {
     private static final Path DATA_DIR = Paths.get("data");
-    private static final Path CONFIG_DIR = Paths.get("config");
-
-    private static final Path SCORES_PATH = DATA_DIR.resolve("scores.json");
     private static final Path PROFILE_PATH = DATA_DIR.resolve("profile.json");
-    private static final Path HANDLING_PATH = DATA_DIR.resolve("handling.json");
-    private static final Path KEYBINDINGS_PATH = CONFIG_DIR.resolve("keybindings.json");
-    private static final Type HANDLING_MAP_TYPE = TypeToken.getParameterized(
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    private static final Type MAP_OBJECT_TYPE = TypeToken.getParameterized(
             Map.class,
             String.class,
             Object.class
     ).getType();
 
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Type SCORE_MAP_TYPE = TypeToken.getParameterized(
-            Map.class,
-            String.class,
-            TypeToken.getParameterized(List.class, ScoreRecord.class).getType()
-    ).getType();
+    private PlayerProfile activeProfile;
 
-    public void loadScores(ScoreManager scoreManager) {
-        if (!Files.exists(SCORES_PATH)) {
-            return;
+    // ==================== Unified Save File (profile.json) ====================
+
+    public PlayerProfile loadProfile() {
+        if (!Files.exists(PROFILE_PATH)) {
+            this.activeProfile = new PlayerProfile();
+            return this.activeProfile;
         }
-        try (Reader reader = Files.newBufferedReader(SCORES_PATH, StandardCharsets.UTF_8)) {
-            Map<String, List<ScoreRecord>> loaded = GSON.fromJson(reader, SCORE_MAP_TYPE);
-            scoreManager.replaceAll(loaded);
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-    }
 
-    public void saveScores(ScoreManager scoreManager) {
-        try {
-            if (SCORES_PATH.getParent() != null) {
-                Files.createDirectories(SCORES_PATH.getParent());
-            }
-            try (Writer writer = Files.newBufferedWriter(SCORES_PATH, StandardCharsets.UTF_8)) {
-                GSON.toJson(scoreManager.getAllScoresSnapshot(), writer);
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-    }
-
-    public void recordAndSaveScore(ScoreManager scoreManager, String modeStr, String playerName, long sortValue, String displayValue) {
-        recordAndSaveScore(scoreManager, modeStr, playerName, sortValue, displayValue, 0L);
-    }
-
-    public void recordAndSaveScore(ScoreManager scoreManager, String modeStr, String playerName, long sortValue, String displayValue, long elapsedMs) {
-        if ("SPRINT".equalsIgnoreCase(modeStr) && (sortValue <= 0L || elapsedMs <= 0L)) {
-            return;
-        }
-        long resolvedElapsedMs = (elapsedMs <= 0L && "SPRINT".equalsIgnoreCase(modeStr) && sortValue > 0L)
-                ? sortValue
-                : Math.max(0L, elapsedMs);
-        scoreManager.addScore(modeStr, playerName, sortValue, displayValue, resolvedElapsedMs);
-        saveScores(scoreManager);
-    }
-
-    public Path getProfilePath()     { return PROFILE_PATH; }
-    public Path getKeybindingsPath() { return KEYBINDINGS_PATH; }
-
-    // Handling config
-    public HandlingConfig loadHandling() {
-        if (!Files.exists(HANDLING_PATH)) {
-            return HandlingConfig.defaultConfig();
-        }
-        try (Reader reader = Files.newBufferedReader(HANDLING_PATH, StandardCharsets.UTF_8)) {
-            Map<String, Object> raw = GSON.fromJson(reader, HANDLING_MAP_TYPE);
+        try (Reader reader = Files.newBufferedReader(PROFILE_PATH, StandardCharsets.UTF_8)) {
+            Map<String, Object> raw = GSON.fromJson(reader, MAP_OBJECT_TYPE);
             if (raw == null || raw.isEmpty()) {
-                return HandlingConfig.defaultConfig();
+                this.activeProfile = new PlayerProfile();
+                return this.activeProfile;
             }
-            long dasNs = getLong(raw, "dasNs", HandlingConfig.DEFAULT_DAS_NS);
-            long arrNs = getLong(raw, "arrNs", HandlingConfig.DEFAULT_ARR_NS);
-            long sdfNs = getLong(raw, "sdfNs", HandlingConfig.DEFAULT_SDF_NS);
-            boolean instantArr = Boolean.TRUE.equals(raw.get("instantArr"));
-            boolean instantSdf = Boolean.TRUE.equals(raw.get("instantSdf"));
-            return new HandlingConfig(dasNs, arrNs, sdfNs, instantArr, instantSdf);
+
+            long bestSprint = getLong(raw, "bestSprintTimeMs", Long.MAX_VALUE);
+            long bestMarathon = getLong(raw, "bestMarathonScore", 0L);
+            long bestUltra = getLong(raw, "bestUltraScore", 0L);
+            boolean m10Gm = Boolean.TRUE.equals(raw.get("master10GM"));
+            boolean m11Gm = Boolean.TRUE.equals(raw.get("master11GM"));
+            boolean m11Unlocked = Boolean.TRUE.equals(raw.get("master11Unlocked"));
+            boolean odUnlocked = Boolean.TRUE.equals(raw.get("overdriveUnlocked"));
+
+            var scores = parseScoreMap(raw.get("scores"));
+            var keybinds = parseKeybindMap(raw.get("keybinds"));
+            HandlingConfig handling = parseHandling(raw.get("handling"));
+
+            this.activeProfile = new PlayerProfile(
+                    scores,
+                    keybinds,
+                    handling,
+                    bestSprint,
+                    bestMarathon,
+                    bestUltra,
+                    m10Gm,
+                    m11Gm,
+                    m11Unlocked,
+                    odUnlocked
+            );
+
+            if (raw.get("audio") instanceof Map<?, ?> audioMap) {
+                this.activeProfile.setMasterVolume(getRawDouble(audioMap.get("masterVolume"), PlayerProfile.DEFAULT_MASTER_VOLUME));
+                this.activeProfile.setBgmVolume(getRawDouble(audioMap.get("bgmVolume"), PlayerProfile.DEFAULT_BGM_VOLUME));
+                this.activeProfile.setSeVolume(getRawDouble(audioMap.get("seVolume"), PlayerProfile.DEFAULT_SE_VOLUME));
+                this.activeProfile.setMuted(Boolean.TRUE.equals(audioMap.get("muted")));
+            }
+            if (raw.get("graphicsBackend") instanceof String backendStr) {
+                this.activeProfile.setGraphicsBackend(GraphicsBackend.fromString(backendStr));
+            }
+
+            return this.activeProfile;
         } catch (Exception e) {
-            System.err.println("Error reading handling config: " + e.getMessage());
-            return HandlingConfig.defaultConfig();
+            System.err.println("Error reading player profile: " + e.getMessage());
+            this.activeProfile = new PlayerProfile();
+            return this.activeProfile;
         }
+    }
+
+    public void saveProfile(PlayerProfile profile) {
+        if (profile == null) return;
+        this.activeProfile = profile;
+        try {
+            if (PROFILE_PATH.getParent() != null) {
+                Files.createDirectories(PROFILE_PATH.getParent());
+            }
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("bestSprintTimeMs", profile.getBestSprintTimeMs());
+            data.put("bestMarathonScore", profile.getBestMarathonScore());
+            data.put("bestUltraScore", profile.getBestUltraScore());
+            data.put("master10GM", profile.isMaster10GM());
+            data.put("master11GM", profile.isMaster11GM());
+            data.put("master11Unlocked", profile.isMaster11Unlocked());
+            data.put("overdriveUnlocked", profile.isOverdriveUnlocked());
+            data.put("handling", serializeHandling(profile.getHandlingConfig()));
+            data.put("keybinds", new LinkedHashMap<>(profile.getKeyBindingConfig().toSerializableMap()));
+
+            Map<String, Object> audioData = new LinkedHashMap<>();
+            audioData.put("masterVolume", profile.getMasterVolume());
+            audioData.put("bgmVolume", profile.getBgmVolume());
+            audioData.put("seVolume", profile.getSeVolume());
+            audioData.put("muted", profile.isMuted());
+            data.put("audio", audioData);
+
+            data.put("scores", serializeScoreMap(profile.getScoreManager()));
+            data.put("graphicsBackend", profile.getGraphicsBackend().name());
+            try (Writer writer = Files.newBufferedWriter(PROFILE_PATH, StandardCharsets.UTF_8)) {
+                GSON.toJson(data, writer);
+            }
+        } catch (IOException e) {
+            System.err.println("Error saving player profile: " + e.getMessage());
+        }
+    }
+
+    public boolean recordAndSaveRun(
+            PlayerProfile profile,
+            GameMode mode,
+            String playerName,
+            long sortValue,
+            String displayValue,
+            long elapsedMs,
+            boolean isClear,
+            boolean achievedGM
+    ) {
+        if (profile == null) return false;
+        boolean newlyUnlocked = profile.recordRun(
+                mode,
+                playerName,
+                sortValue,
+                displayValue,
+                elapsedMs,
+                isClear,
+                achievedGM
+        );
+        saveProfile(profile);
+        return newlyUnlocked;
+    }
+
+    // ==================== Handling Delegation ====================
+
+    public HandlingConfig loadHandling() {
+        if (activeProfile == null) {
+            loadProfile();
+        }
+        return activeProfile.getHandlingConfig();
     }
 
     public void saveHandling(HandlingConfig config) {
         if (config == null) return;
-        try {
-            if (HANDLING_PATH.getParent() != null) {
-                Files.createDirectories(HANDLING_PATH.getParent());
-            }
-            Map<String, Object> data = new java.util.LinkedHashMap<>();
-            data.put("dasNs", config.getDasNs());
-            data.put("arrNs", config.getArrNs());
-            data.put("sdfNs", config.getSdfNs());
-            data.put("instantArr", config.isInstantArr());
-            data.put("instantSdf", config.isInstantSdf());
-
-            try (Writer writer = Files.newBufferedWriter(HANDLING_PATH, StandardCharsets.UTF_8)) {
-                GSON.toJson(data, writer);
-            }
-        } catch (IOException e) {
-            System.err.println("Error saving handling config: " + e.getMessage());
+        if (activeProfile == null) {
+            loadProfile();
         }
+        activeProfile.setHandlingConfig(config);
+        saveProfile(activeProfile);
     }
 
-
-    private long getLong(Map<String, Object> map, String key, long fallback) {
-        Object val = map.get(key);
-        return (val instanceof Number num) ? num.longValue() : fallback;
+    private HandlingConfig parseHandling(Object handlingObj) {
+        if (!(handlingObj instanceof Map<?, ?> raw)) {
+            return HandlingConfig.defaultConfig();
+        }
+        long dasNs = getRawLong(raw.get("dasNs"), HandlingConfig.DEFAULT_DAS_NS);
+        long arrNs = getRawLong(raw.get("arrNs"), HandlingConfig.DEFAULT_ARR_NS);
+        long sdfNs = getRawLong(raw.get("sdfNs"), HandlingConfig.DEFAULT_SDF_NS);
+        boolean instantArr = Boolean.TRUE.equals(raw.get("instantArr"));
+        boolean instantSdf = Boolean.TRUE.equals(raw.get("instantSdf"));
+        return new HandlingConfig(dasNs, arrNs, sdfNs, instantArr, instantSdf);
     }
 
-    // Keybind config
-    private static final Path KEYBINDS_PATH = DATA_DIR.resolve("keybinds.json");
-    private static final Type KEYBIND_MAP_TYPE = TypeToken.getParameterized(
-            Map.class,
-            String.class,
-            String.class
-    ).getType();
+    private Map<String, Object> serializeHandling(HandlingConfig config) {
+        HandlingConfig safe = (config != null) ? config : HandlingConfig.defaultConfig();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("dasNs", safe.getDasNs());
+        data.put("arrNs", safe.getArrNs());
+        data.put("sdfNs", safe.getSdfNs());
+        data.put("instantArr", safe.isInstantArr());
+        data.put("instantSdf", safe.isInstantSdf());
+        return data;
+    }
+
+    // ==================== Keybinds Delegation ====================
 
     public boolean loadKeybinds(KeyBindingConfig config) {
-        if (!Files.exists(KEYBINDS_PATH)) {
+        if (config == null) return false;
+        if (activeProfile == null) {
+            loadProfile();
+        }
+        Map<String, String> saved = activeProfile.getKeyBindingConfig().toSerializableMap();
+        if (saved.isEmpty()) {
             return false;
         }
-        try (Reader reader = Files.newBufferedReader(KEYBINDS_PATH, StandardCharsets.UTF_8)) {
-            Map<String, String> loaded = GSON.fromJson(reader, KEYBIND_MAP_TYPE);
-            if (loaded == null || loaded.isEmpty()) {
-                return false;
-            }
-            config.replaceAll(loaded);
-            return true;
-        } catch (Exception e) {
-            System.err.println("Error reading keybinds config: " + e.getMessage());
-            return false;
+        if (config != activeProfile.getKeyBindingConfig()) {
+            config.replaceAll(saved);
         }
+        return true;
     }
 
     public void saveKeybinds(KeyBindingConfig config) {
-        try {
-            if (KEYBINDS_PATH.getParent() != null) {
-                Files.createDirectories(KEYBINDS_PATH.getParent());
-            }
-            try (Writer writer = Files.newBufferedWriter(KEYBINDS_PATH, StandardCharsets.UTF_8)) {
-                GSON.toJson(config.toSerializableMap(), writer);
-            }
-        } catch (IOException e) {
-            System.err.println("Error saving keybinds config: " + e.getMessage());
+        if (config == null) return;
+        if (activeProfile == null) {
+            loadProfile();
         }
+        if (config != activeProfile.getKeyBindingConfig()) {
+            activeProfile.getKeyBindingConfig().replaceAll(config.toSerializableMap());
+        }
+        saveProfile(activeProfile);
+    }
+
+    private Map<String, String> parseKeybindMap(Object keybindsObj) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (!(keybindsObj instanceof Map<?, ?> rawMap)) {
+            return result;
+        }
+        for (var entry : rawMap.entrySet()) {
+            if (entry.getKey() instanceof String action && entry.getValue() instanceof String key) {
+                result.put(action, key);
+            }
+        }
+        return result;
+    }
+
+    // ==================== Scores Serialization ====================
+
+    private Map<String, List<ScoreRecord>> parseScoreMap(Object scoresObj) {
+        Map<String, List<ScoreRecord>> result = new LinkedHashMap<>();
+        if (!(scoresObj instanceof Map<?, ?> rawMap)) {
+            return result;
+        }
+
+        for (var entry : rawMap.entrySet()) {
+            if (!(entry.getKey() instanceof String mode) || !(entry.getValue() instanceof List<?> rawList)) {
+                continue;
+            }
+            List<ScoreRecord> records = new ArrayList<>(rawList.size());
+            for (Object itemObj : rawList) {
+                if (!(itemObj instanceof Map<?, ?> item)) continue;
+
+                String playerName = (item.get("playerName") instanceof String s) ? s : "PLAYER";
+                long sortValue = getRawLong(item.get("sortValue"), 0L);
+                String displayValue = (item.get("displayValue") instanceof String s)
+                        ? s
+                        : String.valueOf(sortValue);
+                long elapsedMs = getRawLong(item.get("elapsedMs"), 0L);
+
+                if (elapsedMs <= 0L && "SPRINT".equalsIgnoreCase(mode) && sortValue > 0L) {
+                    elapsedMs = sortValue;
+                }
+                records.add(new ScoreRecord(playerName, sortValue, displayValue, elapsedMs));
+            }
+            result.put(mode, records);
+        }
+        return result;
+    }
+
+    private Map<String, Object> serializeScoreMap(ScoreManager scoreManager) {
+        Map<String, Object> serialized = new LinkedHashMap<>();
+        for (var entry : scoreManager.getAllScoresSnapshot().entrySet()) {
+            List<Object> rawList = new ArrayList<>();
+            for (ScoreRecord record : entry.getValue()) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("playerName", record.getPlayerName());
+                item.put("sortValue", record.getSortValue());
+                item.put("displayValue", record.getDisplayValue());
+                item.put("elapsedMs", record.getElapsedMs());
+                rawList.add(item);
+            }
+            serialized.put(entry.getKey(), rawList);
+        }
+        return serialized;
+    }
+
+    public Path getProfilePath() {
+        return PROFILE_PATH;
+    }
+
+    private long getLong(Map<String, Object> map, String key, long fallback) {
+        return getRawLong(map.get(key), fallback);
+    }
+
+    private long getRawLong(Object val, long fallback) {
+        return (val instanceof Number num) ? num.longValue() : fallback;
+    }
+
+    private double getRawDouble(Object val, double fallback) {
+        return (val instanceof Number num) ? num.doubleValue() : fallback;
     }
 }

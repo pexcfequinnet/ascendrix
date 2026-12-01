@@ -17,9 +17,60 @@ import org.example.ascendrix.model.piece.TetrominoQueue;
 import org.example.ascendrix.model.piece.TetrominoType;
 
 public class GameSession {
+
+    public enum SoundCue {
+        MOVE, ROTATE, ROTATE_180, SOFT_DROP, HARD_DROP, LOCK, HOLD, IRS, IHS,
+        LINE_CLEAR, LINE_CLEAR_QUAD,
+        SPIN, BACK_TO_BACK, PERFECT_CLEAR,
+        COMBO_1, COMBO_2, COMBO_3, COMBO_4, COMBO_5,
+        COMBO_6, COMBO_7, COMBO_8, COMBO_9, COMBO_10,
+        COMBO_11, COMBO_12, COMBO_13, COMBO_14, COMBO_15,
+        COMBO_16, COMBO_17, COMBO_18, COMBO_19, COMBO_20,
+        LEVEL_UP, SECTION_CLEAR, REGRET, GARBAGE_RISE, ROLL_START,
+        READY, GO,
+        NEXT_I, NEXT_J, NEXT_L, NEXT_O, NEXT_S, NEXT_T, NEXT_Z;
+
+        private static final SoundCue[] COMBO_CUES = {
+                COMBO_1, COMBO_2, COMBO_3, COMBO_4, COMBO_5,
+                COMBO_6, COMBO_7, COMBO_8, COMBO_9, COMBO_10,
+                COMBO_11, COMBO_12, COMBO_13, COMBO_14, COMBO_15,
+                COMBO_16, COMBO_17, COMBO_18, COMBO_19, COMBO_20
+        };
+
+        public static SoundCue forCombo(int comboCount) {
+            if (comboCount <= 0) return null;
+            return COMBO_CUES[Math.min(comboCount, COMBO_CUES.length) - 1];
+        }
+
+        public static SoundCue forLineClear(int lines) {
+            if (lines == 4)
+                return LINE_CLEAR_QUAD;
+            return LINE_CLEAR;
+        }
+
+        public static SoundCue forNextPiece(TetrominoType type) {
+            if (type == null) return null;
+            return switch (type) {
+                case I -> NEXT_I;
+                case J -> NEXT_J;
+                case L -> NEXT_L;
+                case O -> NEXT_O;
+                case S -> NEXT_S;
+                case T -> NEXT_T;
+                case Z -> NEXT_Z;
+            };
+        }
+    }
+
+    public interface AudioListener {
+        void onSoundCue(SoundCue cue);
+        default void onCombo(int comboCount) {}
+    }
+
     private static final int SPAWN_X = 3;
     private static final long PERFECT_CLEAR_DURATION_NS = 750_000_000L;
     private static final long COUNTDOWN_STEP_NS = 1_000_000_000L;
+    private static final long SOFT_DROP_SE_COOLDOWN_NS = 60_000_000L;
 
     private final Board board = new Board();
     private final TetrominoQueue queue = new TetrominoQueue();
@@ -31,11 +82,15 @@ public class GameSession {
     private final ModeRuleset ruleset;
     private final InputBuffer inputBuffer;
 
+    private AudioListener audioListener;
+
     private ActivePiece current;
     private TetrominoType pendingSpawnType = null;
     private TetrominoQueue.DropType pendingDropType = TetrominoQueue.DropType.NONE;
     private int pendingDropRows = 0;
     private int totalLines = 0;
+    private int comboCount = 0;
+    private boolean backToBackActive = false;
 
     private int[][] lastLockedBlocks;
     private int lastLockedX;
@@ -46,6 +101,7 @@ public class GameSession {
     private int countdown = 1;
     private long lastTick = -1L;
     private long lastInputTick = -1L;
+    private long lastSoftDropCueTime = -1L;
 
     private boolean waitingToSpawn = false;
     private boolean waitingForClearAnim = false;
@@ -59,6 +115,26 @@ public class GameSession {
         this.inputBuffer = inputBuffer;
     }
 
+    public void setAudioListener(AudioListener audioListener) {
+        this.audioListener = audioListener;
+    }
+
+    public void emitSoundCue(SoundCue cue) {
+        if (audioListener != null && cue != null) {
+            audioListener.onSoundCue(cue);
+        }
+    }
+
+    public void emitComboCue(int comboCount) {
+        if (audioListener != null && comboCount > 0) {
+            audioListener.onCombo(comboCount);
+        }
+    }
+
+    private void emitCue(SoundCue cue) {
+        emitSoundCue(cue);
+    }
+
     /* ========================== LIFECYCLE ========================== */
 
     public void start(long now) {
@@ -66,6 +142,28 @@ public class GameSession {
         phaseBeforePause = GamePhase.COUNTDOWN;
         lastTick = now;
         lastInputTick = now;
+        lastSoftDropCueTime = -1L;
+        comboCount = 0;
+        backToBackActive = false;
+        countdown = 1;
+        emitCue(SoundCue.READY);
+    }
+
+    private void updateCountdown(long now) {
+        if (now - lastTick < COUNTDOWN_STEP_NS) return;
+
+        lastTick += COUNTDOWN_STEP_NS;
+        countdown--;
+
+        if (countdown == 0) {
+            emitCue(SoundCue.GO);
+        } else if (countdown < 0) {
+            phase = GamePhase.PLAYING;
+            timer.reset();
+            timer.start(now);
+            waitingToSpawn = true;
+            ruleset.getARE().trigger(false, now);
+        }
     }
 
     public void pause() {
@@ -149,6 +247,7 @@ public class GameSession {
         }
     }
 
+
     /** Single-rate fallback when driven outside the dual-rate loop. */
     public void update(long now) {
         update(now, 0, false);
@@ -211,8 +310,9 @@ public class GameSession {
         if (isTurnStart) {
             holdSlot.resetTurn();
 
-            // IHS (Initial Hold System)
+            // IHS (Initial Hold System -> prehold.wav)
             if (ruleset.supportsIHS() && holdSlot.canHold() && inputBuffer.isHoldHeld()) {
+                emitCue(SoundCue.IHS);
                 if (holdSlot.isEmpty()) {
                     holdSlot.swap(type);
                     type = queue.next();
@@ -231,11 +331,19 @@ public class GameSession {
             return;
         }
 
+        // Optional TGM next-piece cue for the newly revealed NEXT[0]
+        emitCue(SoundCue.forNextPiece(queue.peek()));
+
         // IRS (Initial Rotation System)
         if (ruleset.supportsIRS()) {
             RotationDirection irs = inputBuffer.getHeldIRS(now);
             if (irs != null) {
-                rotate(irs, now);
+                if (ruleset.getRotationSystem().tryRotate(current, irs, board)) {
+                    snapCurrentToBottomIfNeeded();
+                    notifyMoveOrRotate(now);
+                    current.onRotated();
+                    emitCue(SoundCue.IRS);
+                }
             }
         }
 
@@ -272,6 +380,7 @@ public class GameSession {
             return;
         }
 
+        emitCue(SoundCue.HOLD);
         TetrominoType currentType = current.getType();
         if (holdSlot.isEmpty()) {
             holdSlot.swap(currentType);
@@ -327,11 +436,12 @@ public class GameSession {
     }
 
     public void move(int dir, long now) {
-        if (!canControlPiece()) return;
+        if (waitingToSpawn || waitingForClearAnim || board.isFading() || current == null) return;
         if (canMove(current.getX() + dir, current.getY())) {
             current.moveHorizontal(dir);
             snapCurrentToBottomIfNeeded();
             notifyMoveOrRotate(now);
+            emitCue(SoundCue.MOVE);
         }
     }
 
@@ -342,6 +452,11 @@ public class GameSession {
             pendingDropRows++;
             pendingDropType = TetrominoQueue.DropType.SOFT;
             notifyMoveOrRotate(now);
+
+            if (lastSoftDropCueTime < 0L || now - lastSoftDropCueTime >= SOFT_DROP_SE_COOLDOWN_NS) {
+                lastSoftDropCueTime = now;
+                emitCue(SoundCue.SOFT_DROP);
+            }
         }
     }
 
@@ -361,6 +476,7 @@ public class GameSession {
             pendingDropType = TetrominoQueue.DropType.HARD;
         }
         notifyMoveOrRotate(now);
+        emitCue(SoundCue.HARD_DROP);
         lockBlock(now, ruleset.getFadeMap());
     }
 
@@ -377,12 +493,20 @@ public class GameSession {
     }
 
     public void rotate(RotationDirection dir, long now) {
-        if (!canControlPiece()) return;
+        rotate(dir, now, true);
+    }
 
-        if (ruleset.getRotationSystem().tryRotate(current, dir, board)) {
+    private void rotate(RotationDirection dir, long now, boolean playSound) {
+        if (waitingToSpawn || waitingForClearAnim || board.isFading() || current == null) return;
+
+        boolean rotated = ruleset.getRotationSystem().tryRotate(current, dir, board);
+        if (rotated) {
             snapCurrentToBottomIfNeeded();
             notifyMoveOrRotate(now);
             current.onRotated();
+            if (playSound) {
+                emitCue(SoundCue.ROTATE);
+            }
         }
     }
 
@@ -415,9 +539,38 @@ public class GameSession {
         int cleared = board.clearFullLines();
         boolean perfectClear = ruleset.supportsPerfectClear() && cleared > 0 && board.isEmpty();
 
+        emitCue(SoundCue.LOCK);
+        if (cleared > 0) {
+            emitCue(SoundCue.forLineClear(cleared));
+
+            if (spin != SpinType.NONE) {
+                emitCue(SoundCue.SPIN);
+            }
+
+            boolean difficultClear = (cleared == 4) || (spin != null && spin.isSpin());
+            if (difficultClear) {
+                if (backToBackActive) {
+                    emitCue(SoundCue.BACK_TO_BACK);
+                }
+                backToBackActive = true;
+            } else {
+                backToBackActive = false;
+            }
+
+            comboCount++;
+            if (comboCount > 1) {
+                int comboStep = comboCount - 1;
+                emitCue(SoundCue.forCombo(comboStep));
+                emitComboCue(comboStep);
+            }
+        } else {
+            comboCount = 0;
+        }
+
         ruleset.onPiecePlaced(this);
         if (perfectClear) {
             triggerPerfectClear(now);
+            emitCue(SoundCue.PERFECT_CLEAR);
         }
 
         totalLines += cleared;
@@ -462,23 +615,8 @@ public class GameSession {
             waitingToSpawn = false;
             are.reset();
             ruleset.getHandling().resetDAS();
-            ruleset.getHandling().resetDAS();
             spawnBlock(now);
             ruleset.onPieceSpawned(this);
-        }
-    }
-
-    private void updateCountdown(long now) {
-        if (now - lastTick >= COUNTDOWN_STEP_NS) {
-            countdown--;
-            lastTick = now;
-        }
-        if (countdown < 0) {
-            phase = GamePhase.PLAYING;
-            timer.reset();
-            timer.start(now);
-            waitingToSpawn = true;
-            ruleset.getARE().trigger(false, now);
         }
     }
 
@@ -530,6 +668,7 @@ public class GameSession {
         if (current != null) {
             current.pushUp();
         }
+        emitCue(SoundCue.GARBAGE_RISE);
         return true;
     }
 

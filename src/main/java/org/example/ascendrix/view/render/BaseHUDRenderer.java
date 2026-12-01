@@ -1,56 +1,84 @@
 package org.example.ascendrix.view.render;
 
-import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.paint.Color;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
-import javafx.scene.text.TextAlignment;
 import org.example.ascendrix.model.mechanics.rotation.SpinType;
 import org.example.ascendrix.model.state.HUDState;
+import org.example.ascendrix.view.render.Sdl3UiRenderer.Align;
 
 public abstract class BaseHUDRenderer implements ModeHUDRenderer {
 
     private static final double FADE_WINDOW_NS = 800_000_000.0;
-    protected static final int LEFT_CENTER_X = 171;
 
-    protected void renderClearNotification(GraphicsContext gc, HUDState hud, long now) {
+    // Board-anchored geometry derived directly from GameRenderer
+    protected static final float BOARD_LEFT     = GameRenderer.OFFSET_X;                     // 480f
+    protected static final float BOARD_RIGHT    = GameRenderer.RIGHT_X;                      // 800f
+    protected static final float BOARD_CENTER_X = BOARD_LEFT + GameRenderer.BOARD_W * 0.5f;  // 640f
+    protected static final float BOARD_TOP      = GameRenderer.TOP_PANEL;                    // 40f
+    protected static final float BOARD_BOTTOM   = BOARD_TOP + GameRenderer.BOARD_H;          // 680f
+    protected static final float BOARD_CENTER_Y = BOARD_TOP + GameRenderer.BOARD_H * 0.5f;   // 360f
+
+    // Symmetric side-column anchors flanking the board (36px gap, 148px panel width)
+    protected static final float SIDE_GAP            = 36f;
+    protected static final float SIDE_PANEL_W        = 168f;
+    protected static final float LEFT_PANEL_RIGHT    = BOARD_LEFT - SIDE_GAP;                // 444f
+    protected static final float LEFT_PANEL_LEFT     = LEFT_PANEL_RIGHT - SIDE_PANEL_W;      // 276f
+    protected static final float LEFT_CENTER_X       = LEFT_PANEL_LEFT + SIDE_PANEL_W * 0.5f;// 360f
+    protected static final float RIGHT_PANEL_LEFT    = BOARD_RIGHT + SIDE_GAP;               // 836f
+    protected static final float RIGHT_CENTER_X      = RIGHT_PANEL_LEFT + SIDE_PANEL_W * 0.5f;// 920f
+
+    protected void renderClearNotification(Sdl3UiRenderer ui, HUDState hud, long now) {
         if (!hud.hasActiveClearCallout(now)) return;
 
         String clearText = buildClearText(hud.getLastSpin(), hud.getLastLinesCleared());
         if (clearText.isEmpty()) return;
 
-        gc.save();
-        gc.setGlobalAlpha(getAlpha(hud.getClearDisplayUntilNs(), now));
+        float alpha = (float) getAlpha(hud.getClearDisplayUntilNs(), now);
+        if (alpha <= 0.01f) return;
 
-        int boxWidth = 140;
-        int boxHeight = 50;
-        int boxX = LEFT_CENTER_X - (boxWidth / 2);
-        int boxY = 280;
+        float boxW = SIDE_PANEL_W;
+        float boxH = 54f;
+        float boxX = LEFT_PANEL_LEFT;
+        float boxY = BOARD_TOP + 150f;
 
-        gc.setFill(Color.color(0, 0, 0, 0.75));
-        gc.fillRoundRect(boxX, boxY, boxWidth, boxHeight, 10, 10);
+        boolean isSpin = hud.getLastSpin() != null && hud.getLastSpin() != SpinType.NONE;
+        int accentColor = withAlpha(isSpin ? 0xE879F9FF : 0xFB923CFF, alpha);
+        int bgColor = withAlpha(0x090C14FF, 0.85f * alpha);
 
-        gc.setFill(hud.getLastSpin() != SpinType.NONE ? Color.MAGENTA : Color.ORANGE);
-        gc.setFont(Font.font("System", FontWeight.BOLD, 18));
-        gc.setTextAlign(TextAlignment.CENTER);
-        gc.fillText(clearText, LEFT_CENTER_X, boxY + 32);
-        gc.restore();
+        ui.fillRect(boxX, boxY, boxW, boxH, bgColor);
+        ui.strokeRect(boxX, boxY, boxW, boxH, 1.5f, accentColor);
+
+        String[] lines = clearText.split("\n");
+        if (lines.length >= 2 && !lines[0].isEmpty()) {
+            ui.drawText(lines[0], LEFT_CENTER_X, boxY + 9f, 13f, accentColor, Align.CENTER);
+            ui.drawText(lines[1], LEFT_CENTER_X, boxY + 28f, 17f, accentColor, Align.CENTER);
+        } else {
+            ui.drawText(lines[lines.length - 1], LEFT_CENTER_X, boxY + 18f, 17f, accentColor, Align.CENTER);
+        }
     }
 
-    protected void renderB2BStreak(GraphicsContext gc, HUDState hud) {
+    protected void renderB2BStreak(Sdl3UiRenderer ui, HUDState hud) {
         if (hud.getB2bStreak() <= 0) return;
 
-        gc.save();
-        gc.setFill(Color.YELLOW);
-        gc.setFont(Font.font("System", FontWeight.EXTRA_BOLD, 20));
-        gc.setTextAlign(TextAlignment.CENTER);
-        gc.fillText("B2B x" + hud.getB2bStreak(), LEFT_CENTER_X, 360);
-        gc.restore();
+        float badgeW = SIDE_PANEL_W;
+        float badgeH = 30f;
+        float badgeX = LEFT_PANEL_LEFT;
+        float badgeY = BOARD_TOP + 216f;
+
+        ui.fillRect(badgeX, badgeY, badgeW, badgeH, 0x272009E0);
+        ui.strokeRect(badgeX, badgeY, badgeW, badgeH, 1.0f, Sdl3UiRenderer.ACCENT_GOLD);
+        ui.drawText("B2B x" + hud.getB2bStreak(), LEFT_CENTER_X, badgeY + 7f, 16f,
+                Sdl3UiRenderer.ACCENT_GOLD, Align.CENTER);
     }
 
     protected double getAlpha(long displayUntilNs, long nowNs) {
         double raw = (displayUntilNs - nowNs) / FADE_WINDOW_NS;
         return Math.max(0.0, Math.min(1.0, raw));
+    }
+
+    protected static int withAlpha(int rgba, float alphaFactor) {
+        float clamped = Math.max(0f, Math.min(1f, alphaFactor));
+        int baseAlpha = rgba & 0xFF;
+        int scaledAlpha = Math.round(baseAlpha * clamped);
+        return (rgba & 0xFFFFFF00) | (scaledAlpha & 0xFF);
     }
 
     protected String buildClearText(SpinType spin, int lines) {

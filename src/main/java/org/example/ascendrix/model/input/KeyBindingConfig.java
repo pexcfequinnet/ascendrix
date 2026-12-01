@@ -29,14 +29,19 @@ public class KeyBindingConfig {
         actionToKey.clear();
         keyToAction.clear();
 
-        bind(InputAction.LEFT, "A");
-        bind(InputAction.RIGHT, "D");
-        bind(InputAction.SOFT_DROP, "S");
-        bind(InputAction.HARD_DROP, "W");
-        bind(InputAction.ROTATE_CCW, "J");
-        bind(InputAction.ROTATE_CW, "L");
-        bind(InputAction.ROTATE_180, "K");
-        bind(InputAction.HOLD, "SHIFT");
+        bind(InputAction.LEFT, GameKey.A);
+        bind(InputAction.RIGHT, GameKey.D);
+        bind(InputAction.SOFT_DROP, GameKey.S);
+        bind(InputAction.HARD_DROP, GameKey.W);
+        bind(InputAction.ROTATE_CCW, GameKey.J);
+        bind(InputAction.ROTATE_CW, GameKey.L);
+        bind(InputAction.ROTATE_180, GameKey.K);
+        bind(InputAction.HOLD, GameKey.SHIFT);
+    }
+
+    public void bind(InputAction action, GameKey key) {
+        if (action == null || key == null || key == GameKey.UNKNOWN) return;
+        bind(action, key.name());
     }
 
     public void bind(InputAction action, String keyName) {
@@ -73,8 +78,17 @@ public class KeyBindingConfig {
         }
     }
 
+    public GameKey getKeyForAction(InputAction action) {
+        return GameKey.fromName(actionToKey.get(action));
+    }
+
     public String getKeyName(InputAction action) {
         return actionToKey.get(action);
+    }
+
+    public InputAction getActionForKey(GameKey key) {
+        if (key == null || key == GameKey.UNKNOWN) return null;
+        return keyToAction.get(key.name());
     }
 
     public InputAction getActionForKey(String keyName) {

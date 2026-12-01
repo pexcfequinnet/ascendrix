@@ -106,7 +106,7 @@ public class MasterRuleset extends BaseModeRuleset {
         }
 
         double elapsedSeconds = session.getTimer().getElapsedSeconds(eventNow);
-        checkSectionTransition(elapsedSeconds, eventNow);
+        checkSectionTransition(session, elapsedSeconds, eventNow);
         ModeTables.applyMasterGravity(gravity, currentSpdLv, level - sectionStartLevel);
         lockDelay.setLockNs(getLockDelayForSpeedLevel(currentSpdLv));
         lockDelay.setLockResetLimit(LOCK_RESET_LIMIT);
@@ -125,7 +125,7 @@ public class MasterRuleset extends BaseModeRuleset {
         }
 
         double elapsedSeconds = session.getTimer().getElapsedSeconds(eventNow);
-        checkSectionTransition(elapsedSeconds, eventNow);
+        checkSectionTransition(session, elapsedSeconds, eventNow);
         lockDelay.setLockNs(getLockDelayForSpeedLevel(currentSpdLv));
         lockDelay.setLockResetLimit(LOCK_RESET_LIMIT);
 
@@ -155,7 +155,7 @@ public class MasterRuleset extends BaseModeRuleset {
         }
 
         double elapsedSeconds = session.getTimer().getElapsedSeconds(eventNow);
-        checkSectionTransition(elapsedSeconds, eventNow);
+        checkSectionTransition(session, elapsedSeconds, eventNow);
 
         if (lines <= 0) {
             gradeTracker.resetCombo();
@@ -174,7 +174,7 @@ public class MasterRuleset extends BaseModeRuleset {
 
     /* ========================== SECTIONS & SPEED LEVELS ========================== */
 
-    private void checkSectionTransition(double elapsedSeconds, long now) {
+    private void checkSectionTransition(GameSession session, double elapsedSeconds, long now) {
         int currentSection = level / 100;
 
         // Evaluate COOL / REGRET at x80 mark once per section
@@ -196,6 +196,9 @@ public class MasterRuleset extends BaseModeRuleset {
                 speedLevelStartLevel = level;
                 gravityAtFloor = true;
                 gravityAtCeiling = false;
+                if (session != null) {
+                    session.emitSoundCue(GameSession.SoundCue.REGRET);
+                }
             }
         }
 
@@ -205,6 +208,9 @@ public class MasterRuleset extends BaseModeRuleset {
             sectionStartLevel = currentSection * 100;
             updateSpeedLevel();
             ModeTables.applyMasterGravity(gravity, currentSpdLv, level - sectionStartLevel);
+            if (session != null) {
+                session.emitSoundCue(GameSession.SoundCue.SECTION_CLEAR);
+            }
         }
     }
 
@@ -343,6 +349,11 @@ public class MasterRuleset extends BaseModeRuleset {
     }
 
     @Override
+    public RollPhase getRollPhase() {
+        return fadeMap != null ? fadeMap.getRollPhase() : RollPhase.NORMAL;
+    }
+
+    @Override
     public boolean isInvisible() {
         return masterRollPhase == RollPhase.INVISIBLE;
     }
@@ -373,13 +384,17 @@ public class MasterRuleset extends BaseModeRuleset {
         sectionStartLevel = (level / 100) * 100;
         speedLevelStartLevel = level;
         lastSection = level / 100;
-        checkSectionTransition(0.0, currentNow());
+        checkSectionTransition(null, 0.0, currentNow());
         ModeTables.applyMasterGravity(gravity, currentSpdLv, 0);
         syncHUDState(currentNow(), 0L);
     }
 
     public int getLevel()               { return level; }
-    public int getCurrentSpeedLevel()   { return currentSpdLv; }
-    public RollPhase getRollPhase()     { return masterRollPhase; }
-    public GradeTracker getGradeTracker() { return gradeTracker; }
+    @Override
+    public int getSpeedLevel() {
+        return currentSpdLv;
+    }
+
+
+
 }
