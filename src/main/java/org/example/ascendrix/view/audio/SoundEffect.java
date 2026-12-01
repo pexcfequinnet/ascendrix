@@ -15,7 +15,7 @@ public enum SoundEffect {
 
     // Line Clears & Bonuses
     LINE_CLEAR("line_clear"),
-    LINE_CLEAR_QUAD("line_clear_tetrio"),
+    LINE_CLEAR_QUAD("line_clear_quad"),
     SPIN("spin"),
     BACK_TO_BACK("back_to_back"),
     PERFECT_CLEAR("perfect_clear"),
