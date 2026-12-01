@@ -12,8 +12,10 @@ import static java.lang.foreign.ValueLayout.*;
 public final class Sdl3Native {
 
     // SDL_Init flags
+    public static final int SDL_INIT_AUDIO  = 0x00000010;
     public static final int SDL_INIT_VIDEO  = 0x00000020;
     public static final int SDL_INIT_EVENTS = 0x00004000;
+
 
     // SDL_WindowFlags
     public static final long SDL_WINDOW_FULLSCREEN         = 0x0000000000000001L;
@@ -34,6 +36,15 @@ public final class Sdl3Native {
     public static final int SDL_BLENDMODE_BLEND         = 0x00000001;
     public static final int SDL_RENDERER_VSYNC_ADAPTIVE = -1;
     public static final int SDL_RENDERER_VSYNC_ENABLED  = 0;
+
+    // Audio constants & ABI layout
+    public static final int SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK = 0xFFFFFFFF;
+
+    public static final StructLayout SDL_AUDIO_SPEC_LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("format"),
+            JAVA_INT.withName("channels"),
+            JAVA_INT.withName("freq")
+    );
 
     // Struct Layouts (SDL 3.2 / 3.4 ABI)
     public static final StructLayout SDL_FRECT_LAYOUT = MemoryLayout.structLayout(
@@ -144,6 +155,10 @@ public final class Sdl3Native {
     }
 
     // Core & Hints
+    // Audio Device Query
+    public static final MethodHandle SDL_GetAudioDeviceFormat = downcall("SDL_GetAudioDeviceFormat",
+            FunctionDescriptor.of(JAVA_BOOLEAN, JAVA_INT, ADDRESS, ADDRESS));
+
     public static final MethodHandle SDL_SetHint = downcall("SDL_SetHint",
             FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, ADDRESS));
     public static final MethodHandle SDL_Init = downcall("SDL_Init",

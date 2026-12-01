@@ -197,9 +197,6 @@ public final class Sdl3App {
                     ui.beginFrame(physW, physH);
                     active.render(ui);
 
-                    // Diagnostic corner marker (bright magenta) to verify swapchain presentation
-                    ui.fillRect(10f, 10f, 40f, 40f, 0xFF0088FF);
-
                     if (firstFrame) {
                         System.out.println("[Ascendrix] Step 4: Calling SDL_RenderPresent...");
                     }

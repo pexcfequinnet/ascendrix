@@ -36,6 +36,7 @@ public final class GameScreen implements Screen {
 
     private boolean paused = false;
     private boolean terminalAudioPlayed = false;
+    private long simClockNs = 0L;
     private long inputAccumNs = 0L;
     private long simAccumNs = 0L;
     private long elapsedLoopNs = 0L;
@@ -79,8 +80,10 @@ public final class GameScreen implements Screen {
     public void onEnter() {
         terminalAudioPlayed = false;
         paused = false;
+        simClockNs = System.nanoTime();
         inputAccumNs = 0L;
         simAccumNs = 0L;
+        session.start(simClockNs);
     }
 
     @Override
@@ -98,7 +101,7 @@ public final class GameScreen implements Screen {
 
     @Override
     public void update(long dtNs) {
-        long clampedDt = Math.min(Math.max(dtNs, 0L), 100_000_000L);
+        long clampedDt = Math.clamp(dtNs, 0L, 100_000_000L);
         elapsedLoopNs += clampedDt;
 
         if (paused) {
@@ -110,13 +113,14 @@ public final class GameScreen implements Screen {
 
         // 1000 Hz Input / DAS / ARR / Soft-Drop step
         while (inputAccumNs >= INPUT_STEP_NS) {
-            session.stepInput(INPUT_STEP_NS, inputController.getHorizontal(), inputController.isSoftDropHeld());
+            simClockNs += INPUT_STEP_NS;
+            session.stepInput(simClockNs, inputController.getHorizontal(), inputController.isSoftDropHeld());
             inputAccumNs -= INPUT_STEP_NS;
         }
 
         // 60 Hz GameSession simulation step
         while (simAccumNs >= SIM_STEP_NS) {
-            session.stepSimulation(SIM_STEP_NS);
+            session.stepSimulation(simClockNs);
             simAccumNs -= SIM_STEP_NS;
         }
 
@@ -162,7 +166,7 @@ public final class GameScreen implements Screen {
             return;
         }
 
-        inputController.onKeyDown(key, isRepeat, System.nanoTime());
+        inputController.onKeyDown(key, isRepeat, simClockNs);
     }
 
     @Override
@@ -282,6 +286,7 @@ public final class GameScreen implements Screen {
         paused = true;
         pauseSelection = 0;
         inputController.resetState();
+        session.pause();
         if (audioManager != null) {
             audioManager.pauseBgm();
         }
@@ -289,8 +294,10 @@ public final class GameScreen implements Screen {
 
     private void resumeGame() {
         paused = false;
+        simClockNs = System.nanoTime();
         inputAccumNs = 0L;
         simAccumNs = 0L;
+        session.resume(simClockNs);
         if (audioManager != null && session.getPhase().isPlayable()) {
             audioManager.resumeBgm();
         }
