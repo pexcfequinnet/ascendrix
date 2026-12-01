@@ -84,7 +84,7 @@ public final class KeyConfigScreen implements Screen {
                 ? "PRESS ANY KEY TO BIND  [" + formatActionName(listeningAction) + "]   (ESC TO CANCEL)"
                 : "SELECT AN ACTION TO REBIND  ·  ESC TO SAVE & RETURN";
         int subColor = isListening() ? Sdl3UiRenderer.ACCENT_GOLD : Sdl3UiRenderer.TEXT_SECONDARY;
-        ui.drawText(subtitle, cx, panelY + 70f, 14f, subColor, Align.CENTER);
+        drawFittedText(ui, subtitle, cx, panelY + 70f, panelW - 84f, 14f, subColor, Align.CENTER);
 
         // Two-Column Action Grid
         float colGap = 36f;
@@ -119,16 +119,18 @@ public final class KeyConfigScreen implements Screen {
             ui.fillRect(rx, ry, rowW, rowH, rowBg);
             ui.strokeRect(rx, ry, rowW, rowH, (listening || focused) ? 2.0f : 1.0f, rowBorder);
 
-            // Action Label (Left)
-            ui.drawText(formatActionName(action), rx + 18f, ry + 18f, 17f,
-                    Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
-
-            // Keycap Badge (Right)
-            float badgeW = 156f;
+            // Keycap Badge Geometry (Right)
+            float badgeW = 164f;
             float badgeH = 36f;
             float badgeX = rx + rowW - badgeW - 12f;
             float badgeY = ry + (rowH - badgeH) * 0.5f;
 
+            // Action Label (Left, clamped before badgeX)
+            float maxActionW = Math.max(40f, (badgeX - rx) - 28f);
+            drawFittedText(ui, formatActionName(action), rx + 18f, ry + rowH * 0.5f,
+                    maxActionW, 16f, Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
+
+            // Keycap Badge Render
             int badgeBg = listening ? (pulse ? ACCENT_ORANGE : 0xEA580CFF) : 0x1E293BFF;
             int badgeTextColor = listening ? 0x090C10FF : Sdl3UiRenderer.ACCENT_CYAN;
             String keyText = listening ? "PRESS KEY..." : formatKeyName(bindingConfig.getKeyForAction(action));
@@ -136,7 +138,8 @@ public final class KeyConfigScreen implements Screen {
             ui.fillRect(badgeX, badgeY, badgeW, badgeH, badgeBg);
             ui.strokeRect(badgeX, badgeY, badgeW, badgeH, 1.0f,
                     listening ? Sdl3UiRenderer.TEXT_PRIMARY : Sdl3UiRenderer.BORDER_SUBTLE);
-            ui.drawText(keyText, badgeX + badgeW * 0.5f, badgeY + 9f, 15f, badgeTextColor, Align.CENTER);
+            drawFittedText(ui, keyText, badgeX + badgeW * 0.5f, badgeY + badgeH * 0.5f,
+                    badgeW - 16f, 14f, badgeTextColor, Align.CENTER);
         }
 
         // Bottom Action Bar
@@ -155,10 +158,10 @@ public final class KeyConfigScreen implements Screen {
         boolean hoverReset = !isListening() && Sdl3UiRenderer.hitTest(mouseX, mouseY, resetBtnX, resetBtnY, resetBtnW, resetBtnH);
         boolean hoverBack = !isListening() && Sdl3UiRenderer.hitTest(mouseX, mouseY, backBtnX, backBtnY, backBtnW, backBtnH);
 
-        ui.drawButton("RESET DEFAULTS", resetBtnX, resetBtnY, resetBtnW, resetBtnH,
-                0x334155FF, hoverReset, focusedIndex == actions.length);
-        ui.drawButton("SAVE & RETURN", backBtnX, backBtnY, backBtnW, backBtnH,
-                0xC2410CFF, hoverBack, focusedIndex == actions.length + 1);
+        drawFittedButton(ui, "RESET DEFAULTS", resetBtnX, resetBtnY, resetBtnW, resetBtnH,
+                0x334155FF, hoverReset, focusedIndex == actions.length, 15f);
+        drawFittedButton(ui, "SAVE & RETURN", backBtnX, backBtnY, backBtnW, backBtnH,
+                0xC2410CFF, hoverBack, focusedIndex == actions.length + 1, 15f);
     }
 
     /* ========================== INPUT & REBINDING ========================== */
@@ -320,5 +323,37 @@ public final class KeyConfigScreen implements Screen {
 
     public boolean isListening() {
         return listeningAction != null;
+    }
+
+    private static void drawFittedText(Sdl3UiRenderer ui,
+                                       String text,
+                                       float vx,
+                                       float centerY,
+                                       float maxWidth,
+                                       float maxFontPx,
+                                       int rgba,
+                                       Align align) {
+        float rawW = ui.measureTextWidth(text, maxFontPx);
+        float fontPx = (rawW <= maxWidth) ? maxFontPx : Math.max(9f, maxFontPx * (maxWidth / rawW));
+        ui.drawText(text, vx, centerY - fontPx * 0.5f, fontPx, rgba, align);
+    }
+
+    private static void drawFittedButton(Sdl3UiRenderer ui,
+                                         String label,
+                                         float vx,
+                                         float vy,
+                                         float vw,
+                                         float vh,
+                                         int fillRgba,
+                                         boolean hovered,
+                                         boolean focused,
+                                         float maxFontPx) {
+        int bg = hovered ? Sdl3UiRenderer.brighten(fillRgba, 0.14f) : fillRgba;
+        ui.fillRect(vx, vy, vw, vh, bg);
+        int border = (focused || hovered) ? Sdl3UiRenderer.TEXT_PRIMARY : Sdl3UiRenderer.BORDER_SUBTLE;
+        ui.strokeRect(vx, vy, vw, vh, focused ? 2.0f : 1.0f, border);
+
+        drawFittedText(ui, label, vx + vw * 0.5f, vy + vh * 0.5f,
+                Math.max(10f, vw - 24f), maxFontPx, Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
     }
 }

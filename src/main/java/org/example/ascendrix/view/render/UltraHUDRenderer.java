@@ -6,6 +6,8 @@ import org.example.ascendrix.model.state.GameTimer;
 import org.example.ascendrix.model.state.HUDState;
 import org.example.ascendrix.view.render.Sdl3UiRenderer.Align;
 
+import java.util.Locale;
+
 public class UltraHUDRenderer extends BaseHUDRenderer {
 
     private static final int ULTRA_ACCENT = 0xFFA726FF;
@@ -18,7 +20,7 @@ public class UltraHUDRenderer extends BaseHUDRenderer {
 
         // 1. Bottom-Left Panel: Ultra Stats Card anchored to BOARD_BOTTOM & LEFT_PANEL_LEFT
         float cardW = SIDE_PANEL_W;
-        float statsH = 156f;
+        float statsH = 148f;
         float statsX = LEFT_PANEL_LEFT;
         float statsY = BOARD_BOTTOM - statsH;
 
@@ -26,22 +28,36 @@ public class UltraHUDRenderer extends BaseHUDRenderer {
         ui.strokeRect(statsX, statsY, cardW, statsH, 1.5f, Sdl3UiRenderer.BORDER_SUBTLE);
         ui.fillRect(statsX, statsY, cardW, 4f, ULTRA_ACCENT);
 
-        ui.drawText("ULTRA", LEFT_CENTER_X, statsY + 14f, 18f, ULTRA_ACCENT, Align.CENTER);
+        ui.drawText("ULTRA", LEFT_CENTER_X, statsY + 14f, 15f, ULTRA_ACCENT, Align.CENTER);
+        ui.fillRect(statsX + 14f, statsY + 38f, cardW - 28f, 1f, Sdl3UiRenderer.BORDER_SUBTLE);
 
         float pad = 14f;
         float labelX = statsX + pad;
         float valueX = statsX + cardW - pad;
-        float rowY = statsY + 56f;
+        float innerW = cardW - pad * 2f;
+        float labelFont = 11f;
+        float rowGap = 10f;
 
-        // Lines
-        ui.drawText("LINES", labelX, rowY, 13f, Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
-        ui.drawText(String.valueOf(hud.getLinesCleared()), valueX, rowY - 2f, 17f,
+        // Lines Row
+        float rowY = statsY + 54f;
+        String linesLabel = "LINES";
+        String linesText = String.valueOf(hud.getLinesCleared());
+        float linesMaxW = innerW - ui.measureTextWidth(linesLabel, labelFont) - rowGap;
+        float linesFont = fitFontSize(ui, linesText, 15f, 10f, linesMaxW);
+
+        ui.drawText(linesLabel, labelX, rowY + 2f, labelFont, Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
+        ui.drawText(linesText, valueX, rowY + (15f - linesFont) * 0.5f, linesFont,
                 Sdl3UiRenderer.TEXT_PRIMARY, Align.RIGHT);
 
-        // Score
-        rowY += 46f;
-        ui.drawText("SCORE", labelX, rowY, 13f, Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
-        ui.drawText(String.format("%,d", hud.getScore()), valueX, rowY - 2f, 17f,
+        // Score Row (dynamically shrinks as score reaches 100,000+ / 1,000,000+)
+        rowY += 44f;
+        String scoreLabel = "SCORE";
+        String scoreText = String.format(Locale.US, "%,d", hud.getScore());
+        float scoreMaxW = innerW - ui.measureTextWidth(scoreLabel, labelFont) - rowGap;
+        float scoreFont = fitFontSize(ui, scoreText, 15f, 9f, scoreMaxW);
+
+        ui.drawText(scoreLabel, labelX, rowY + 2f, labelFont, Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
+        ui.drawText(scoreText, valueX, rowY + (15f - scoreFont) * 0.5f, scoreFont,
                 Sdl3UiRenderer.ACCENT_GOLD, Align.RIGHT);
 
         // 2. Bottom-Right Panel: 2-Minute Countdown Clock anchored to BOARD_BOTTOM & RIGHT_PANEL_LEFT
@@ -59,16 +75,16 @@ public class UltraHUDRenderer extends BaseHUDRenderer {
             clockColor = ULTRA_ACCENT;
         }
 
-        float timeH = 84f;
+        float timeH = 76f;
         float timeX = RIGHT_PANEL_LEFT;
         float timeY = BOARD_BOTTOM - timeH;
 
         ui.fillRect(timeX, timeY, cardW, timeH, Sdl3UiRenderer.CARD_BG);
         ui.strokeRect(timeX, timeY, cardW, timeH, 1.5f,
                 remainingMs <= 10_000L ? URGENT_RED : Sdl3UiRenderer.BORDER_SUBTLE);
-        ui.drawText("TIME LEFT", RIGHT_CENTER_X, timeY + 12f, 14f,
+        ui.drawText("TIME LEFT", RIGHT_CENTER_X, timeY + 12f, 11f,
                 Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
-        ui.drawText(formatTime(remainingMs), RIGHT_CENTER_X, timeY + 40f, 22f,
+        ui.drawText(formatTime(remainingMs), RIGHT_CENTER_X, timeY + 36f, 17f,
                 clockColor, Align.CENTER);
 
         // 3. Board-Centered Clear / Spin Callout
@@ -91,10 +107,10 @@ public class UltraHUDRenderer extends BaseHUDRenderer {
 
                     String[] parts = clearText.split("\n");
                     if (parts.length >= 2 && !parts[0].isEmpty()) {
-                        ui.drawText(parts[0], BOARD_CENTER_X, noticeY + 7f, 12f, gold, Align.CENTER);
-                        ui.drawText(parts[1], BOARD_CENTER_X, noticeY + 24f, 16f, gold, Align.CENTER);
+                        ui.drawText(parts[0], BOARD_CENTER_X, noticeY + 7f, 11f, gold, Align.CENTER);
+                        ui.drawText(parts[1], BOARD_CENTER_X, noticeY + 24f, 15f, gold, Align.CENTER);
                     } else {
-                        ui.drawText(parts[parts.length - 1], BOARD_CENTER_X, noticeY + 15f, 17f, gold, Align.CENTER);
+                        ui.drawText(parts[parts.length - 1], BOARD_CENTER_X, noticeY + 16f, 16f, gold, Align.CENTER);
                     }
                 }
             }
@@ -112,11 +128,11 @@ public class UltraHUDRenderer extends BaseHUDRenderer {
                 default -> 0xCBD5E1FF;                  // Silver
             };
 
-            float b2bH = 34f;
+            float b2bH = 30f;
             float b2bY = statsY - b2bH - 12f;
             ui.fillRect(statsX, b2bY, cardW, b2bH, 0x0F131CE6);
             ui.strokeRect(statsX, b2bY, cardW, b2bH, 1.5f, b2bColor);
-            ui.drawText("B2B x" + b2bStreak, LEFT_CENTER_X, b2bY + 8f, 17f, b2bColor, Align.CENTER);
+            ui.drawText("B2B x" + b2bStreak, LEFT_CENTER_X, b2bY + 8f, 14f, b2bColor, Align.CENTER);
         }
 
         // 5. Combo Counter (Anchored near bottom of board)
@@ -132,8 +148,8 @@ public class UltraHUDRenderer extends BaseHUDRenderer {
 
             float comboY = BOARD_BOTTOM - 54f;
             String comboText = combo + " COMBO";
-            ui.drawText(comboText, BOARD_CENTER_X + 2f, comboY + 2f, 22f, 0x000000D0, Align.CENTER);
-            ui.drawText(comboText, BOARD_CENTER_X, comboY, 22f, comboColor, Align.CENTER);
+            ui.drawText(comboText, BOARD_CENTER_X + 2f, comboY + 2f, 20f, 0x000000D0, Align.CENTER);
+            ui.drawText(comboText, BOARD_CENTER_X, comboY, 20f, comboColor, Align.CENTER);
         }
     }
 }

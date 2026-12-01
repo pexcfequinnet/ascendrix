@@ -21,6 +21,10 @@ import static org.example.ascendrix.nativebridge.Sdl3Native.*;
 
 public final class Sdl3App {
 
+    private static final boolean IS_WINDOWS = System.getProperty("os.name", "")
+            .toLowerCase(Locale.ROOT)
+            .contains("win");
+
     private static final VarHandle EV_TYPE    = SDL_EVENT_LAYOUT.varHandle(groupElement("type"));
     private static final VarHandle KEY_SCAN   = SDL_EVENT_LAYOUT.varHandle(groupElement("key"), groupElement("scancode"));
     private static final VarHandle KEY_DOWN   = SDL_EVENT_LAYOUT.varHandle(groupElement("key"), groupElement("down"));
@@ -33,8 +37,6 @@ public final class Sdl3App {
     private static final VarHandle BTN_Y      = SDL_EVENT_LAYOUT.varHandle(groupElement("button"), groupElement("y"));
 
     public void run() throws Throwable {
-        boolean isWindows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-
         // 1. Load saved graphics backend preference BEFORE SDL_Init
         StorageController storageController = new StorageController();
         PlayerProfile playerProfile = storageController.loadProfile();
@@ -43,7 +45,7 @@ public final class Sdl3App {
         try (Arena arena = Arena.ofConfined()) {
             // 2. Apply SDL video/render hints (unless overridden by OS environment variables)
             if (System.getenv("SDL_VIDEO_DRIVER") == null) {
-                String videoHint = backend.resolveVideoHint(isWindows);
+                String videoHint = backend.resolveVideoHint(IS_WINDOWS);
                 if (videoHint != null) {
                     setHint(arena, "SDL_VIDEO_DRIVER", videoHint);
                 }
@@ -103,33 +105,28 @@ public final class Sdl3App {
                     + " | SDL3 Video: " + (videoDrv.equals(MemorySegment.NULL) ? "unknown" : videoDrv.reinterpret(64).getString(0))
                     + " | Renderer: " + (renderDrv.equals(MemorySegment.NULL) ? "unknown" : renderDrv.reinterpret(64).getString(0)));
 
-            // Fall back to VSync ON (1) so Linux compositors don't starve
-            // Use adaptive or disabled VSync so Wayland Vulkan doesn't block on compositor frame callbacks
-            if (!(boolean) SDL_SetRenderVSync.invokeExact(renderer, SDL_RENDERER_VSYNC_ADAPTIVE)) {
-                boolean ignoredVsync = (boolean) SDL_SetRenderVSync.invokeExact(renderer, SDL_RENDERER_VSYNC_ENABLED);
-            }
+            applyVsyncSetting(renderer, playerProfile.isVsyncEnabled());
 
             Sdl3BatchRenderer ui = new Sdl3BatchRenderer(renderer, arena);
             AtomicBoolean running = new AtomicBoolean(true);
+            AtomicBoolean fullscreenToggleRequested = new AtomicBoolean(false);
+            AtomicBoolean vsyncUpdateRequested = new AtomicBoolean(false);
 
-            System.out.println("[Ascendrix] Step 1: Initializing ScreenManager & AudioManager...");
             ScreenManager screenManager = new ScreenManager(
                     storageController,
                     playerProfile,
                     new GameRenderer(),
-                    () -> toggleWindowFullscreen(window),
+                    () -> fullscreenToggleRequested.set(true),
+                    () -> vsyncUpdateRequested.set(true),
                     () -> running.set(false)
             );
-            System.out.println("[Ascendrix] Step 2: Showing Menu...");
             screenManager.showMenu();
-            System.out.println("[Ascendrix] Step 3: Entering main loop...");
 
             MemorySegment eventBuf = arena.allocate(SDL_EVENT_LAYOUT);
             MemorySegment outW = arena.allocate(JAVA_INT);
             MemorySegment outH = arena.allocate(JAVA_INT);
 
             long lastNs = System.nanoTime();
-            boolean firstFrame = true;
 
             while (running.get()) {
                 Screen active = screenManager.getCurrentScreen();
@@ -152,7 +149,7 @@ public final class Sdl3App {
                         GameKey key = GameKey.fromSdlScancode(scancode);
 
                         if (down && !repeat && key == GameKey.F11) {
-                            toggleWindowFullscreen(window);
+                            fullscreenToggleRequested.set(true);
                         } else if (active != null && key != GameKey.UNKNOWN) {
                             if (down) {
                                 active.onKeyDown(key, repeat);
@@ -182,6 +179,19 @@ public final class Sdl3App {
                     }
                 }
 
+                // Apply deferred VSync toggle outside SDL_PollEvent
+                if (vsyncUpdateRequested.getAndSet(false)) {
+                    applyVsyncSetting(renderer, playerProfile.isVsyncEnabled());
+                }
+
+                // Apply deferred fullscreen toggle outside SDL_PollEvent and let compositor reconfigure
+                if (fullscreenToggleRequested.getAndSet(false)) {
+                    applyFullscreenToggle(window, renderer);
+                    SDL_Delay.invokeExact(16);
+                    lastNs = System.nanoTime();
+                    continue;
+                }
+
                 long nowNs = System.nanoTime();
                 long dtNs = Math.min(nowNs - lastNs, 100_000_000L);
                 lastNs = nowNs;
@@ -190,25 +200,14 @@ public final class Sdl3App {
                 if (active != null) {
                     active.update(dtNs);
 
-                    boolean sizeOk = (boolean) SDL_GetCurrentRenderOutputSize.invokeExact(renderer, outW, outH);
+                    boolean ignoredSize = (boolean) SDL_GetCurrentRenderOutputSize.invokeExact(renderer, outW, outH);
                     float physW = Math.max(1, outW.get(JAVA_INT, 0));
                     float physH = Math.max(1, outH.get(JAVA_INT, 0));
 
                     ui.beginFrame(physW, physH);
                     active.render(ui);
 
-                    if (firstFrame) {
-                        System.out.println("[Ascendrix] Step 4: Calling SDL_RenderPresent...");
-                    }
-                    boolean presentOk = (boolean) SDL_RenderPresent.invokeExact(renderer);
-
-                    if (firstFrame) {
-                        firstFrame = false;
-                        System.out.println("[Ascendrix] Frame 1 | sizeOk=" + sizeOk
-                                + " (" + (int) physW + "x" + (int) physH + ")"
-                                + " | presentOk=" + presentOk
-                                + (presentOk ? "" : " | err=" + lastError()));
-                    }
+                    boolean ignoredPresent = (boolean) SDL_RenderPresent.invokeExact(renderer);
                 }
 
                 // Yield 4ms (~250 FPS cap) so X11/Wayland compositors can flush frames cleanly
@@ -224,12 +223,35 @@ public final class Sdl3App {
         }
     }
 
-    private static void toggleWindowFullscreen(MemorySegment window) {
+    private static void applyVsyncSetting(MemorySegment renderer, boolean enabled) {
         try {
+            vsyncEnabled = enabled ? 1 : 0;
+            boolean ignored = (boolean) SDL_SetRenderVSync.invokeExact(renderer, vsyncEnabled);
+        } catch (Throwable t) {
+            System.err.println("[Ascendrix] Failed to update VSync: " + t.getMessage());
+        }
+    }
+
+    private static void applyFullscreenToggle(MemorySegment window, MemorySegment renderer) {
+        try {
+            boolean ignoredFlush = (boolean) SDL_FlushRenderer.invokeExact(renderer);
+
             long flags = (long) SDL_GetWindowFlags.invokeExact(window);
-            boolean isFullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0L;
-            boolean ignored = (boolean) SDL_SetWindowFullscreen.invokeExact(window, !isFullscreen);
-        } catch (Throwable ignored) {
+            boolean enteringFullscreen = (flags & SDL_WINDOW_FULLSCREEN) == 0;
+
+            if (enteringFullscreen && IS_WINDOWS) {
+                int displayId = (int) SDL_GetDisplayForWindow.invokeExact(window);
+                if (displayId != 0) {
+                    MemorySegment desktopMode = (MemorySegment) SDL_GetDesktopDisplayMode.invokeExact(displayId);
+                    if (!desktopMode.equals(MemorySegment.NULL)) {
+                        boolean ignoredMode = (boolean) SDL_SetWindowFullscreenMode.invokeExact(window, desktopMode);
+                    }
+                }
+            }
+
+            boolean ignoredFs = (boolean) SDL_SetWindowFullscreen.invokeExact(window, enteringFullscreen);
+        } catch (Throwable t) {
+            System.err.println("[Ascendrix] Fullscreen toggle failed: " + t.getMessage());
         }
     }
 }

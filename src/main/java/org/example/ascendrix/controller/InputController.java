@@ -43,7 +43,7 @@ public class InputController {
         resetState();
     }
 
-    public void detachSession() {
+    public void detachSession(GameSession session) {
         resetState();
         this.session = null;
         this.inputBuffer = null;

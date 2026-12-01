@@ -32,7 +32,8 @@ public class PlayerProfile {
     private double seVolume = DEFAULT_SE_VOLUME;
     private boolean muted = false;
     // Graphic
-    private GraphicsBackend graphicsBackend = GraphicsBackend.X11;
+    private GraphicsBackend graphicsBackend = GraphicsBackend.WAYLAND;
+    private boolean vsyncEnabled = true;
 
     public GraphicsBackend getGraphicsBackend() {
         return (graphicsBackend != null) ? graphicsBackend : GraphicsBackend.X11;
@@ -40,6 +41,13 @@ public class PlayerProfile {
 
     public void setGraphicsBackend(GraphicsBackend graphicsBackend) {
         this.graphicsBackend = (graphicsBackend != null) ? graphicsBackend : GraphicsBackend.X11;
+    }
+    public boolean isVsyncEnabled() {
+        return vsyncEnabled;
+    }
+
+    public void setVsyncEnabled(boolean vsyncEnabled) {
+        this.vsyncEnabled = vsyncEnabled;
     }
 
     // Sticky unlock flags: once unlocked, modes stay unlocked permanently

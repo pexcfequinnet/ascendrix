@@ -34,8 +34,7 @@ public final class Sdl3Native {
 
     // SDL_BlendMode & VSync
     public static final int SDL_BLENDMODE_BLEND         = 0x00000001;
-    public static final int SDL_RENDERER_VSYNC_ADAPTIVE = -1;
-    public static final int SDL_RENDERER_VSYNC_ENABLED  = 0;
+    public static int vsyncEnabled = 0;
 
     // Audio constants & ABI layout
     public static final int SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK = 0xFFFFFFFF;
@@ -178,6 +177,12 @@ public final class Sdl3Native {
             FunctionDescriptor.ofVoid(ADDRESS));
     public static final MethodHandle SDL_ShowWindow = downcall("SDL_ShowWindow",
             FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+    public static final MethodHandle SDL_GetDisplayForWindow = downcall("SDL_GetDisplayForWindow",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    public static final MethodHandle SDL_GetDesktopDisplayMode = downcall("SDL_GetDesktopDisplayMode",
+            FunctionDescriptor.of(ADDRESS, JAVA_INT));
+    public static final MethodHandle SDL_SetWindowFullscreenMode = downcall("SDL_SetWindowFullscreenMode",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, ADDRESS));
     public static final MethodHandle SDL_SyncWindow = downcall("SDL_SyncWindow",
             FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
     public static final MethodHandle SDL_SetWindowFullscreen = downcall("SDL_SetWindowFullscreen",
@@ -191,7 +196,10 @@ public final class Sdl3Native {
     public static final MethodHandle SDL_ConvertEventToRenderCoordinates = downcall("SDL_ConvertEventToRenderCoordinates",
             FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, ADDRESS));
 
+
     // 2D Hardware Renderer (D3D12 on Windows / Vulkan on Wayland)
+    public static final MethodHandle SDL_FlushRenderer = downcall("SDL_FlushRenderer",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
     public static final MethodHandle SDL_CreateRenderer = downcall("SDL_CreateRenderer",
             FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
     public static final MethodHandle SDL_DestroyRenderer = downcall("SDL_DestroyRenderer",

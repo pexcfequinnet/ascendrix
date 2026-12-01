@@ -32,6 +32,7 @@ public final class GameScreen implements Screen {
     private final AudioManager audioManager;
 
     private final GameSession session;
+    private final InputBuffer inputBuffer;
     private final BoardRenderer boardRenderer;
 
     private boolean paused = false;
@@ -39,7 +40,6 @@ public final class GameScreen implements Screen {
     private long simClockNs = 0L;
     private long inputAccumNs = 0L;
     private long simAccumNs = 0L;
-    private long elapsedLoopNs = 0L;
 
     // Pause menu state
     private int pauseSelection = 0;
@@ -65,15 +65,12 @@ public final class GameScreen implements Screen {
         this.mode = mode;
         this.audioManager = (router != null) ? router.getAudioManager() : null;
 
-        // 1. Build Model & Controller pipeline
-        InputBuffer inputBuffer = new InputBuffer();
+        // 1. Build Model & Controller pipeline (attached to InputController in onEnter)
+        this.inputBuffer = new InputBuffer();
         ModeRuleset ruleset = ModeFactory.create(mode, playerHandling);
-        this.session = new GameSession(mode, ruleset, inputBuffer);
+        this.session = new GameSession(mode, ruleset, this.inputBuffer);
 
         bindSessionAudio();
-
-        // 2. Attach raw SDL3 input controller
-        this.inputController.attachSession(session, inputBuffer);
     }
 
     @Override
@@ -83,12 +80,13 @@ public final class GameScreen implements Screen {
         simClockNs = System.nanoTime();
         inputAccumNs = 0L;
         simAccumNs = 0L;
+        inputController.attachSession(session, inputBuffer);
         session.start(simClockNs);
     }
 
     @Override
     public void onExit() {
-        inputController.detachSession();
+        inputController.detachSession(session);
     }
 
     @Override
@@ -102,7 +100,6 @@ public final class GameScreen implements Screen {
     @Override
     public void update(long dtNs) {
         long clampedDt = Math.clamp(dtNs, 0L, 100_000_000L);
-        elapsedLoopNs += clampedDt;
 
         if (paused) {
             return;
@@ -131,9 +128,9 @@ public final class GameScreen implements Screen {
     public void render(Sdl3UiRenderer ui) {
         ui.fillBackdrop(0x000000FF);
 
-        // Render board, active/ghost pieces, next/hold queues, and mode HUD
+        // Pass simClockNs so GameTimer and HUD callout fades match the simulation clock
         if (boardRenderer != null) {
-            boardRenderer.render(ui, session, elapsedLoopNs);
+            boardRenderer.render(ui, session, simClockNs);
         }
 
         if (paused) {

@@ -120,7 +120,7 @@ public final class OptionScreen implements Screen {
 
         ui.drawText("AUDIO VOLUME", innerX, curY + 20f, 17f, ACCENT_ORANGE, Align.LEFT);
 
-        muteBtnW = 154f;
+        muteBtnW = 168f;
         muteBtnH = 34f;
         muteBtnX = panelX + panelW - innerPad - muteBtnW;
         muteBtnY = curY + 12f;
@@ -128,8 +128,8 @@ public final class OptionScreen implements Screen {
         boolean hoverMute = Sdl3UiRenderer.hitTest(mouseX, mouseY, muteBtnX, muteBtnY, muteBtnW, muteBtnH);
         int muteFill = muted ? 0x991B1BFF : 0x166534FF;
         String muteText = muted ? "MUTED" : "SOUND: ON";
-        ui.drawButton(muteText, muteBtnX, muteBtnY, muteBtnW, muteBtnH,
-                muteFill, hoverMute, focusedControl == 0);
+        drawFittedButton(ui, muteText, muteBtnX, muteBtnY, muteBtnW, muteBtnH,
+                muteFill, hoverMute, focusedControl == 0, 15f);
 
         String[] labels = {"MASTER", "MUSIC (BGM)", "SFX"};
         int[] values = {masterPct, bgmPct, sePct};
@@ -150,16 +150,16 @@ public final class OptionScreen implements Screen {
                     focused ? 1.5f : 1.0f,
                     focused ? ACCENT_ORANGE : Sdl3UiRenderer.BORDER_SUBTLE);
 
-            ui.drawText(labels[i], innerX + 18f, rowY + 19f, 16f,
+            ui.drawText(labels[i], innerX + 18f, rowY + 20f, 15f,
                     Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
 
-            ui.drawText(values[i] + "%", innerX + sliderRowW - 18f, rowY + 19f, 16f,
+            ui.drawText(values[i] + "%", innerX + sliderRowW - 18f, rowY + 20f, 15f,
                     muted ? Sdl3UiRenderer.TEXT_MUTED : ACCENT_ORANGE, Align.RIGHT);
 
             float barY = rowY + (sliderRowH - stepBtnH) * 0.5f;
-            minusBtnX[i] = innerX + 190f;
+            minusBtnX[i] = innerX + 216f;
             minusBtnY[i] = barY;
-            plusBtnX[i]  = innerX + sliderRowW - 96f - stepBtnW;
+            plusBtnX[i]  = innerX + sliderRowW - 92f - stepBtnW;
             plusBtnY[i]  = barY;
 
             boolean hoverMinus = Sdl3UiRenderer.hitTest(mouseX, mouseY, minusBtnX[i], minusBtnY[i], stepBtnW, stepBtnH);
@@ -202,8 +202,8 @@ public final class OptionScreen implements Screen {
         ui.drawText("CONTROLS & DISPLAY", innerX, curY + 18f, 17f, ACCENT_ORANGE, Align.LEFT);
 
         if (selectedBackend != startupBackend) {
-            ui.drawText("RESTART REQUIRED FOR BACKEND CHANGE", panelX + panelW - innerPad, curY + 20f,
-                    12f, 0xFBBF24FF, Align.RIGHT);
+            ui.drawText("RESTART REQUIRED FOR BACKEND CHANGE", panelX + panelW - innerPad, curY + 21f,
+                    11f, 0xFBBF24FF, Align.RIGHT);
         }
 
         float subBtnGap = 20f;
@@ -220,10 +220,10 @@ public final class OptionScreen implements Screen {
         boolean hoverKeybinds = Sdl3UiRenderer.hitTest(mouseX, mouseY, keybindBtnX, keybindBtnY, keybindBtnW, keybindBtnH);
         boolean hoverFullscreen = Sdl3UiRenderer.hitTest(mouseX, mouseY, fullscreenBtnX, fullscreenBtnY, fullscreenBtnW, fullscreenBtnH);
 
-        ui.drawButton("CONFIGURE KEYBINDS", keybindBtnX, keybindBtnY, keybindBtnW, keybindBtnH,
-                0x1E293BFF, hoverKeybinds, focusedControl == 4);
-        ui.drawButton("TOGGLE FULLSCREEN  [F11]", fullscreenBtnX, fullscreenBtnY, fullscreenBtnW, fullscreenBtnH,
-                0x1E293BFF, hoverFullscreen, focusedControl == 5);
+        drawFittedButton(ui, "CONFIGURE KEYBINDS", keybindBtnX, keybindBtnY, keybindBtnW, keybindBtnH,
+                0x1E293BFF, hoverKeybinds, focusedControl == 4, 16f);
+        drawFittedButton(ui, "FULLSCREEN  [F11]", fullscreenBtnX, fullscreenBtnY, fullscreenBtnW, fullscreenBtnH,
+                0x1E293BFF, hoverFullscreen, focusedControl == 5, 16f);
 
         backendBtnW = innerW;
         backendBtnH = 44f;
@@ -231,16 +231,16 @@ public final class OptionScreen implements Screen {
         backendBtnY = keybindBtnY + keybindBtnH + 14f;
 
         boolean hoverBackend = Sdl3UiRenderer.hitTest(mouseX, mouseY, backendBtnX, backendBtnY, backendBtnW, backendBtnH);
-        ui.drawButton("GRAPHICS BACKEND:  " + selectedBackend.getDisplayName(),
+        drawFittedButton(ui, "GRAPHICS BACKEND:  " + selectedBackend.getDisplayName(),
                 backendBtnX, backendBtnY, backendBtnW, backendBtnH,
-                0x164E63FF, hoverBackend, focusedControl == 6);
+                0x164E63FF, hoverBackend, focusedControl == 6, 16f);
 
         curY += controlsCardH + 22f;
 
         // 4. Bottom Action Bar
-        resetBtnW = 220f;
+        resetBtnW = 240f;
         resetBtnH = 46f;
-        backBtnW  = 250f;
+        backBtnW  = 270f;
         backBtnH  = 46f;
         float actionGap = 24f;
         float totalActionW = resetBtnW + actionGap + backBtnW;
@@ -253,10 +253,32 @@ public final class OptionScreen implements Screen {
         boolean hoverReset = Sdl3UiRenderer.hitTest(mouseX, mouseY, resetBtnX, resetBtnY, resetBtnW, resetBtnH);
         boolean hoverBack  = Sdl3UiRenderer.hitTest(mouseX, mouseY, backBtnX, backBtnY, backBtnW, backBtnH);
 
-        ui.drawButton("RESET AUDIO", resetBtnX, resetBtnY, resetBtnW, resetBtnH,
-                0x334155FF, hoverReset, focusedControl == 7);
-        ui.drawButton("SAVE & RETURN", backBtnX, backBtnY, backBtnW, backBtnH,
-                0xC2410CFF, hoverBack, focusedControl == 8);
+        drawFittedButton(ui, "RESET AUDIO", resetBtnX, resetBtnY, resetBtnW, resetBtnH,
+                0x334155FF, hoverReset, focusedControl == 7, 16f);
+        drawFittedButton(ui, "SAVE & RETURN", backBtnX, backBtnY, backBtnW, backBtnH,
+                0xC2410CFF, hoverBack, focusedControl == 8, 16f);
+    }
+
+    private static void drawFittedButton(Sdl3UiRenderer ui,
+                                         String label,
+                                         float vx,
+                                         float vy,
+                                         float vw,
+                                         float vh,
+                                         int fillRgba,
+                                         boolean hovered,
+                                         boolean focused,
+                                         float maxFontPx) {
+        int bg = hovered ? Sdl3UiRenderer.brighten(fillRgba, 0.14f) : fillRgba;
+        ui.fillRect(vx, vy, vw, vh, bg);
+        int border = (focused || hovered) ? Sdl3UiRenderer.TEXT_PRIMARY : Sdl3UiRenderer.BORDER_SUBTLE;
+        ui.strokeRect(vx, vy, vw, vh, focused ? 2.0f : 1.0f, border);
+
+        float maxTextW = Math.max(10f, vw - 24f);
+        float rawW = ui.measureTextWidth(label, maxFontPx);
+        float fontPx = (rawW <= maxTextW) ? maxFontPx : Math.max(10f, maxFontPx * (maxTextW / rawW));
+        ui.drawText(label, vx + vw * 0.5f, vy + (vh - fontPx) * 0.5f, fontPx,
+                Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
     }
 
     private void drawMiniStepButton(Sdl3UiRenderer ui, String text, float x, float y, float w, float h, boolean hovered) {

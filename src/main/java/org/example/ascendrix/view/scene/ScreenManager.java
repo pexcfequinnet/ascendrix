@@ -13,35 +13,42 @@ import org.example.ascendrix.view.audio.SoundEffect;
 import org.example.ascendrix.view.scene.GameScreen.BoardRenderer;
 
 public final class ScreenManager implements ScreenRouter {
-
+    private final Runnable onToggleFullscreen;
+    private final Runnable onToggleVsync;
+    private final Runnable onQuit;
     private final StorageController storageController;
     private final PlayerProfile playerProfile;
     private final InputController inputController;
     private final AudioManager audioManager;
     private final BoardRenderer boardRenderer;
-    private final Runnable onToggleFullscreen;
-    private final Runnable onQuit;
-
     private HandlingConfig playerHandling;
     private Screen currentScreen;
 
-    // Existing 3-parameter constructor (delegates to the 5-parameter one)
-    public ScreenManager(BoardRenderer boardRenderer,
-                         Runnable onToggleFullscreen,
-                         Runnable onQuit) {
-        this(new StorageController(), null, boardRenderer, onToggleFullscreen, onQuit);
-    }
+//    public ScreenManager(BoardRenderer boardRenderer,
+//                         Runnable onToggleFullscreen,
+//                         Runnable onQuit) {
+//        this(new StorageController(), null, boardRenderer, onToggleFullscreen, () -> {}, onQuit);
+//    }
+//
+//    public ScreenManager(StorageController storageController,
+//                         PlayerProfile loadedProfile,
+//                         BoardRenderer boardRenderer,
+//                         Runnable onToggleFullscreen,
+//                         Runnable onQuit) {
+//        this(storageController, loadedProfile, boardRenderer, onToggleFullscreen, () -> {}, onQuit);
+//    }
 
-    // 5-parameter constructor used by Sdl3App to share the pre-loaded profile
     public ScreenManager(StorageController storageController,
                          PlayerProfile loadedProfile,
                          BoardRenderer boardRenderer,
                          Runnable onToggleFullscreen,
+                         Runnable onToggleVsync,
                          Runnable onQuit) {
         this.storageController = (storageController != null) ? storageController : new StorageController();
         this.playerProfile = (loadedProfile != null) ? loadedProfile : this.storageController.loadProfile();
         this.boardRenderer = boardRenderer;
         this.onToggleFullscreen = onToggleFullscreen;
+        this.onToggleVsync = onToggleVsync;
         this.onQuit = onQuit;
 
         this.playerHandling = this.storageController.loadHandling();
@@ -130,6 +137,12 @@ public final class ScreenManager implements ScreenRouter {
         }
     }
 
+    @Override
+    public void toggleVsync() {
+        if (onToggleVsync != null) {
+            onToggleVsync.run();
+        }
+    }
     @Override
     public void quit() {
         if (onQuit != null) {

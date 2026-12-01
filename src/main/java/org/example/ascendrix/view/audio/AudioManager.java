@@ -25,11 +25,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static java.lang.foreign.MemoryLayout.PathElement.groupElement;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
@@ -63,6 +63,8 @@ public class AudioManager {
     private volatile BgmStream activeBgm;
     private volatile boolean bgmPaused = false;
     private volatile BgmTrack currentTrack;
+    private volatile BgmTrack loadingTrack;
+    private final AtomicInteger bgmGeneration = new AtomicInteger(0);
 
     private volatile boolean running = true;
     private SourceDataLine mixerLine;
@@ -185,6 +187,7 @@ public class AudioManager {
         if (currentTrack != null) {
             BgmTrack trackToRestart = currentTrack;
             currentTrack = null;
+            loadingTrack = null;
             playBgm(trackToRestart);
         }
     }
@@ -216,8 +219,8 @@ public class AudioManager {
     private void runMixerLoop() {
         try {
             mixerLine = AudioSystem.getSourceDataLine(outputFormat);
-            // ~40ms ring buffer scaled to the user's exact sample rate
-            mixerLine.open(outputFormat, mixChunkFrames * 4 * 4);
+            // ~120ms ring buffer scaled to the user's exact sample rate to prevent underruns during disk reads
+            mixerLine.open(outputFormat, mixChunkFrames * 4 * 12);
             mixerLine.start();
         } catch (Exception e) {
             System.err.println("[Audio] Output line unavailable: " + e.getMessage());
@@ -310,34 +313,48 @@ public class AudioManager {
         playBgm(BgmTrack.resolve(mode, level, speedLevel, rollActive, rollPhase));
     }
 
-    public void playBgm(BgmTrack requestedTrack) {
+    public synchronized void playBgm(BgmTrack requestedTrack) {
         if (requestedTrack == null) return;
 
-        if (requestedTrack == currentTrack && activeBgm != null) {
+        // Already playing or already loading this exact track — do NOT spawn duplicate loader threads
+        if (requestedTrack == currentTrack && (activeBgm != null || loadingTrack == requestedTrack)) {
             bgmPaused = false;
             return;
         }
 
         currentTrack = requestedTrack;
+        loadingTrack = requestedTrack;
         bgmPaused = false;
+        activeBgm = null;
+        int gen = bgmGeneration.incrementAndGet();
 
         String uri = resolveAudioUri(EXTERNAL_BGM_DIR, CLASSPATH_BGM_PREFIX, requestedTrack.getFileStem());
         if (uri == null) {
-            activeBgm = null;
+            loadingTrack = null;
             return;
         }
+
+        int fadeInSamples = Math.max(1, Math.round(systemSampleRate * 0.020f)); // 20ms click-free fade-in
 
         Thread bgmLoader = new Thread(() -> {
             try {
                 PcmBuffer buffer = loadPcmBuffer(uri);
-                if (currentTrack == requestedTrack && running) {
-                    double step = buffer.sampleRate / systemSampleRate;
-                    activeBgm = new BgmStream(buffer.samples, step);
+                synchronized (AudioManager.this) {
+                    if (bgmGeneration.get() == gen && currentTrack == requestedTrack && running) {
+                        double step = buffer.sampleRate / systemSampleRate;
+                        activeBgm = new BgmStream(buffer.samples, step, fadeInSamples);
+                        loadingTrack = null;
+                    }
                 }
             } catch (Exception e) {
+                synchronized (AudioManager.this) {
+                    if (bgmGeneration.get() == gen) {
+                        loadingTrack = null;
+                    }
+                }
                 System.err.println("Failed to play BGM [" + requestedTrack.getFileStem() + "]: " + e.getMessage());
             }
-        }, "ascendrix-bgm-loader");
+        }, "ascendrix-bgm-loader-" + gen);
         bgmLoader.setDaemon(true);
         bgmLoader.start();
     }
@@ -350,10 +367,12 @@ public class AudioManager {
         bgmPaused = false;
     }
 
-    public void stopBgm() {
+    public synchronized void stopBgm() {
+        bgmGeneration.incrementAndGet();
         activeBgm = null;
         bgmPaused = false;
         currentTrack = null;
+        loadingTrack = null;
     }
 
     public void shutdown() {
@@ -404,13 +423,37 @@ public class AudioManager {
 
     private static PcmBuffer loadPcmBuffer(String uri) throws Exception {
         URL url = URI.create(uri).toURL();
-        try (InputStream raw = new BufferedInputStream(url.openStream());
+        try (InputStream raw = new BufferedInputStream(url.openStream(), 65536);
              AudioInputStream sourceStream = AudioSystem.getAudioInputStream(raw)) {
 
             AudioFormat srcFmt = sourceStream.getFormat();
             float srcRate = srcFmt.getSampleRate() > 0 ? srcFmt.getSampleRate() : FALLBACK_SAMPLE_RATE;
+            int channels = Math.max(1, srcFmt.getChannels());
+            int bits = srcFmt.getSampleSizeInBits();
+            boolean bigEndian = srcFmt.isBigEndian();
+            AudioFormat.Encoding enc = srcFmt.getEncoding();
 
-            // Keep the asset's original sample rate; only normalize to 16-bit signed stereo PCM
+            // Fast path for standard 16-bit little-endian signed PCM (avoids readAllBytes() reallocation spikes)
+            if (enc == AudioFormat.Encoding.PCM_SIGNED && bits == 16 && !bigEndian && (channels == 1 || channels == 2)) {
+                byte[] bytes = readAllExact(sourceStream);
+                int srcSamples = bytes.length / 2;
+                if (channels == 2) {
+                    short[] stereo = new short[srcSamples];
+                    ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(stereo);
+                    return new PcmBuffer(srcRate, stereo);
+                } else {
+                    short[] stereo = new short[srcSamples * 2];
+                    ByteBuffer bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+                    for (int i = 0; i < srcSamples; i++) {
+                        short s = bb.getShort();
+                        stereo[i * 2] = s;
+                        stereo[i * 2 + 1] = s;
+                    }
+                    return new PcmBuffer(srcRate, stereo);
+                }
+            }
+
+            // Keep the asset's original sample rate; normalize to 16-bit signed stereo PCM
             AudioFormat pcmFmt = new AudioFormat(
                     AudioFormat.Encoding.PCM_SIGNED,
                     srcRate,
@@ -422,12 +465,28 @@ public class AudioManager {
             );
 
             try (AudioInputStream pcmStream = AudioSystem.getAudioInputStream(pcmFmt, sourceStream)) {
-                byte[] bytes = pcmStream.readAllBytes();
+                byte[] bytes = readAllExact(pcmStream);
                 short[] samples = new short[bytes.length / 2];
                 ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples);
                 return new PcmBuffer(srcRate, samples);
             }
         }
+    }
+
+    private static byte[] readAllExact(AudioInputStream stream) throws Exception {
+        long frameLen = stream.getFrameLength();
+        int frameSize = stream.getFormat().getFrameSize();
+        if (frameLen > 0 && frameSize > 0 && frameLen * frameSize <= Integer.MAX_VALUE) {
+            byte[] buf = new byte[(int) (frameLen * frameSize)];
+            int offset = 0;
+            while (offset < buf.length) {
+                int read = stream.read(buf, offset, buf.length - offset);
+                if (read < 0) break;
+                offset += read;
+            }
+            return (offset == buf.length) ? buf : Arrays.copyOf(buf, offset);
+        }
+        return stream.readAllBytes();
     }
 
     private static final class ActiveVoice {
@@ -470,12 +529,15 @@ public class AudioManager {
         private final short[] samples;
         private final int totalFrames;
         private final double step;
+        private final int fadeInSamples;
         private double framePos = 0.0;
+        private int playedSamples = 0;
 
-        BgmStream(short[] samples, double step) {
+        BgmStream(short[] samples, double step, int fadeInSamples) {
             this.samples = samples;
             this.totalFrames = Math.max(1, samples.length / 2);
             this.step = step;
+            this.fadeInSamples = Math.max(1, fadeInSamples);
         }
 
         void mixLoopInto(int[] mixL, int[] mixR, int chunkFrames, float gain) {
@@ -493,8 +555,14 @@ public class AudioManager {
                 float l = samples[base0] + (samples[base1] - samples[base0]) * frac;
                 float r = samples[base0 + 1] + (samples[base1 + 1] - samples[base0 + 1]) * frac;
 
-                mixL[i] += (int) (l * gain);
-                mixR[i] += (int) (r * gain);
+                float envGain = gain;
+                if (playedSamples < fadeInSamples) {
+                    envGain *= (float) playedSamples / fadeInSamples;
+                    playedSamples++;
+                }
+
+                mixL[i] += (int) (l * envGain);
+                mixR[i] += (int) (r * envGain);
                 framePos += step;
                 if (framePos >= totalFrames) {
                     framePos %= totalFrames;

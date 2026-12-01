@@ -87,7 +87,9 @@ public class StorageController {
             if (raw.get("graphicsBackend") instanceof String backendStr) {
                 this.activeProfile.setGraphicsBackend(GraphicsBackend.fromString(backendStr));
             }
-
+            if (raw.get("vsyncEnabled") instanceof Boolean vsyncBool) {
+                this.activeProfile.setVsyncEnabled(vsyncBool);
+            }
             return this.activeProfile;
         } catch (Exception e) {
             System.err.println("Error reading player profile: " + e.getMessage());
@@ -124,6 +126,7 @@ public class StorageController {
 
             data.put("scores", serializeScoreMap(profile.getScoreManager()));
             data.put("graphicsBackend", profile.getGraphicsBackend().name());
+            data.put("vsyncEnabled", profile.isVsyncEnabled());
             try (Writer writer = Files.newBufferedWriter(PROFILE_PATH, StandardCharsets.UTF_8)) {
                 GSON.toJson(data, writer);
             }

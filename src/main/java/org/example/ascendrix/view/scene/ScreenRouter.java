@@ -17,6 +17,7 @@ public interface ScreenRouter {
     void startGame(GameMode mode);
     void showGameEnd(GameMode mode, GameSession session);
     void toggleFullscreen();
+    default void toggleVsync() {}
     void quit();
     default void playBackAudio() {}
     default void playHoverAudio() {}

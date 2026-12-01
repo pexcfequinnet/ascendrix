@@ -99,6 +99,7 @@ public final class GameEndScreen implements Screen {
         float cardH = isSprintFail ? 390f : 470f;
         float cardX = (vw - cardW) * 0.5f;
         float cardY = (vh - cardH) * 0.5f;
+        float maxCardTextW = cardW - 48f;
 
         int statusColor = isClear ? Sdl3UiRenderer.ACCENT_GREEN : Sdl3UiRenderer.ACCENT_RED;
 
@@ -114,15 +115,17 @@ public final class GameEndScreen implements Screen {
         ui.drawText(mode.name().replace('_', ' '), cx, y, 14f, Sdl3UiRenderer.TEXT_MUTED, Align.CENTER);
         y += 28f;
 
-        // Status Header
-        String title = isClear ? "G A M E   C L E A R !" : "G A M E   O V E R";
-        ui.drawText(title, cx, y, 34f, statusColor, Align.CENTER);
+        // Status Header (auto-fitted inside card bounds)
+        String title = isClear ? "GAME CLEAR!" : "GAME OVER";
+        float titleFont = fitFontSize(ui, title, 32f, 18f, maxCardTextW);
+        ui.drawText(title, cx, y + (32f - titleFont) * 0.5f, titleFont, statusColor, Align.CENTER);
         y += 58f;
 
         // Result Stat Panel
         float statBoxW = cardW - 72f;
         float statBoxH = 88f;
         float statBoxX = cardX + 36f;
+        float maxStatTextW = statBoxW - 32f;
         ui.fillRect(statBoxX, y, statBoxW, statBoxH, Sdl3UiRenderer.CARD_ELEVATED);
         ui.strokeRect(statBoxX, y, statBoxW, statBoxH, 1.0f, Sdl3UiRenderer.BORDER_SUBTLE);
 
@@ -134,14 +137,17 @@ public final class GameEndScreen implements Screen {
             ui.drawText("CLEAR TIME", cx, y + 14f, 13f, Sdl3UiRenderer.TEXT_MUTED, Align.CENTER);
             ui.drawText(formattedTime, cx, y + 36f, 30f, Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
         } else {
-            ui.drawText(displayValue, cx, y + 15f, 28f, Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
+            float valFont = fitFontSize(ui, displayValue, 28f, 14f, maxStatTextW);
+            ui.drawText(displayValue, cx, y + 15f + (28f - valFont) * 0.5f, valFont,
+                    Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
             ui.drawText("TIME  " + formattedTime, cx, y + 53f, 15f, Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
         }
         y += statBoxH + 34f;
 
         if (isSprintFail) {
-            ui.drawText("Clear all 40 lines to record a leaderboard time.",
-                    cx, y, 15f, Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
+            String hint = "Clear 40 lines to record a leaderboard time.";
+            float hintFont = fitFontSize(ui, hint, 13f, 10f, maxCardTextW);
+            ui.drawText(hint, cx, y, hintFont, Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
             y += 46f;
 
             primaryBtnW = 175f;
@@ -198,6 +204,13 @@ public final class GameEndScreen implements Screen {
             ui.drawButton("SUBMIT", primaryBtnX, primaryBtnY, primaryBtnW, primaryBtnH,
                     Sdl3UiRenderer.ACCENT_BLUE, hoverSubmit, true);
         }
+    }
+
+    private static float fitFontSize(Sdl3UiRenderer ui, String text, float maxFontPx, float minFontPx, float maxWidth) {
+        if (text == null || text.isEmpty() || maxWidth <= 0f) return maxFontPx;
+        float widthAtMax = ui.measureTextWidth(text, maxFontPx);
+        if (widthAtMax <= maxWidth) return maxFontPx;
+        return Math.max(minFontPx, maxFontPx * (maxWidth / widthAtMax));
     }
 
     @Override
