@@ -1,2 +1,2 @@
 # Ascendrix
-A challenging block stacking game, written in Java
+A challenging block stacking game, written in Java using SDL3
