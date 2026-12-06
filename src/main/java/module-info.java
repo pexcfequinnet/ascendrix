@@ -4,27 +4,30 @@ module org.example.ascendrix {
 
     // Entry point & native FFM bridge
     exports org.example.ascendrix;
-    exports org.example.ascendrix.nativebridge;
+    exports org.example.ascendrix.shell.nativebridge;
 
     // Model (unchanged)
-    exports org.example.ascendrix.model.board;
-    exports org.example.ascendrix.model.input;
-    exports org.example.ascendrix.model.mechanics;
-    exports org.example.ascendrix.model.mechanics.rotation;
-    exports org.example.ascendrix.model.mode;
-    exports org.example.ascendrix.model.mode.shared;
-    exports org.example.ascendrix.model.piece;
-    exports org.example.ascendrix.model.progression;
-    exports org.example.ascendrix.model.state;
+    exports org.example.ascendrix.core.input;
+    exports org.example.ascendrix.core.mechanics;
+    exports org.example.ascendrix.core.mechanics.rotation;
+    exports org.example.ascendrix.core.mode;
+    exports org.example.ascendrix.core.piece;
+    exports org.example.ascendrix.core.profile;
+    exports org.example.ascendrix.core.state;
 
     // View & Controller
-    exports org.example.ascendrix.controller;
-    exports org.example.ascendrix.view.audio;
-    exports org.example.ascendrix.view.render;
-    exports org.example.ascendrix.view.scene;
+    exports org.example.ascendrix.shell.audio;
+    exports org.example.ascendrix.shell.ui.render;
+    exports org.example.ascendrix.shell.ui.scene;
 
     // Gson reflection access
-    opens org.example.ascendrix.model.progression to com.google.gson;
-    opens org.example.ascendrix.model.input to com.google.gson;
-    opens org.example.ascendrix.controller to com.google.gson;
+    opens org.example.ascendrix.core.profile to com.google.gson;
+    opens org.example.ascendrix.core.input to com.google.gson;
+    exports org.example.ascendrix.core;
+    exports org.example.ascendrix.shell;
+    opens org.example.ascendrix.shell to com.google.gson;
+    opens org.example.ascendrix.core to com.google.gson;
+    exports org.example.ascendrix.core.mode.master_extra;
+    exports org.example.ascendrix.core.mode.master;
+    exports org.example.ascendrix.core.mode.overdrive;
 }

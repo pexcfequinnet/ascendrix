@@ -1,0 +1,114 @@
+package org.example.ascendrix.shell.ui.render;
+
+import org.example.ascendrix.core.state.HUDState;
+import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
+
+public final class SectionGradeHUDModule {
+
+    private static final int ROLL_ACTIVE_BAR_COLOR    = Sdl3UiRenderer.ACCENT_GOLD;
+    private static final int ROLL_CLEARED_GRADE_COLOR = 0xFB923CFF;
+
+    private SectionGradeHUDModule() {}
+
+    /**
+     * Renders the TGM-style stacked LEVEL / sectionEnd block (numerator above centered bar,
+     * denominator below) matching Marathon's unified card format.
+     *
+     * @return the bottom Y coordinate of the rendered section block
+     */
+    public static float renderStackedSectionIndicator(Sdl3UiRenderer ui,
+                                                      HUDState hud,
+                                                      int maxLevel,
+                                                      int accentColor,
+                                                      float topY) {
+        int displayLevel = Math.clamp(hud.getLevel(), 0, maxLevel);
+        int sectionIndex = displayLevel / 100;
+        int sectionStart = sectionIndex * 100;
+        int sectionEnd = Math.max(sectionStart, hud.getNextLevel());
+        int sectionSpan = Math.max(1, sectionEnd - sectionStart);
+        float sectionPercent = (displayLevel >= maxLevel)
+                ? 1.0f
+                : Math.clamp((float) (displayLevel - sectionStart) / sectionSpan, 0f, 1f);
+
+        // Header row: LEVEL on left, SEC / ROLL tag on right
+        String rightTag = hud.isRollActive() ? "ROLL" : ("SEC " + (sectionIndex + 1));
+        int rightTagColor = hud.isRollActive() ? ROLL_ACTIVE_BAR_COLOR : Sdl3UiRenderer.TEXT_SECONDARY;
+
+        ui.drawText("LEVEL", BaseHUDRenderer.LEFT_INNER_X, topY, 11f,
+                Sdl3UiRenderer.ACCENT_GOLD, Align.LEFT);
+        ui.drawText(rightTag, BaseHUDRenderer.LEFT_INNER_RIGHT, topY, 11f,
+                rightTagColor, Align.RIGHT);
+
+        // Numerator (3-digit or 4-digit current level centered)
+        float numY = topY + 18f;
+        String levelStr = (displayLevel >= 1000)
+                ? String.format("%04d", displayLevel)
+                : String.format("%03d", displayLevel);
+        ui.drawText(levelStr, BaseHUDRenderer.LEFT_CENTER_X, numY, 15f,
+                Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
+
+        // Centered Horizontal Section Progress Bar (matching Marathon's 96x6 bar)
+        float barW = 96f;
+        float barH = 6f;
+        float barX = BaseHUDRenderer.LEFT_CENTER_X - barW * 0.5f;
+        float barY = numY + 19f;
+
+        ui.fillRect(barX, barY, barW, barH, 0x111827FF);
+        if (sectionPercent > 0f) {
+            int barColor = hud.isRollActive() ? ROLL_ACTIVE_BAR_COLOR : accentColor;
+            ui.fillRect(barX, barY, barW * sectionPercent, barH, barColor);
+        }
+        ui.strokeRect(barX, barY, barW, barH, 1.0f, 0x334155FF);
+
+        // Denominator (section target centered below bar)
+        float denY = barY + 10f;
+        String targetStr = (sectionEnd >= 1000)
+                ? String.format("%04d", sectionEnd)
+                : String.format("%03d", sectionEnd);
+        ui.drawText(targetStr, BaseHUDRenderer.LEFT_CENTER_X, denY, 15f,
+                Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
+
+        return denY + 21f;
+    }
+
+    /**
+     * Renders the centered GRADE block inside the unified card between the section divider
+     * and the bottom timer divider.
+     */
+    public static void renderCenteredGrade(Sdl3UiRenderer ui,
+                                           HUDState hud,
+                                           float sectionTop,
+                                           float sectionBottom) {
+        String rawGrade = (hud.getGrade() != null) ? hud.getGrade() : "";
+        String displayGrade = "Grand Master".equalsIgnoreCase(rawGrade) ? "GM" : rawGrade;
+        int gradeColor = hud.isRollCleared() ? ROLL_CLEARED_GRADE_COLOR : Sdl3UiRenderer.TEXT_PRIMARY;
+
+        float gradeFont = 26f;
+        float blockH = 11f + 7f + gradeFont;
+        float startY = sectionTop + (sectionBottom - sectionTop - blockH) * 0.5f;
+
+        ui.drawText("GRADE", BaseHUDRenderer.LEFT_CENTER_X, startY, 11f,
+                Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
+        ui.drawText(displayGrade, BaseHUDRenderer.LEFT_CENTER_X, startY + 18f, gradeFont,
+                gradeColor, Align.CENTER);
+    }
+
+    /**
+     * Renders the fading bottom-playfield REGRET banner when a section time target is missed.
+     */
+    public static void renderRegretBanner(Sdl3UiRenderer ui, HUDState hud) {
+        float regretAlpha = (float) hud.getRegretAlpha();
+        if (regretAlpha <= 0.01f) return;
+
+        float bannerMargin = 6f;
+        float bannerW = GameRenderer.BOARD_W - bannerMargin * 2f;
+        float bannerH = 32f;
+        float bannerX = BaseHUDRenderer.BOARD_LEFT + bannerMargin;
+        float bannerY = BaseHUDRenderer.BOARD_BOTTOM - bannerH - 6f;
+
+        ui.fillRect(bannerX, bannerY, bannerW, bannerH, BaseHUDRenderer.withAlpha(0xDC2626D8, regretAlpha));
+        ui.strokeRect(bannerX, bannerY, bannerW, bannerH, 1.5f, BaseHUDRenderer.withAlpha(0xFFFFFFFF, regretAlpha));
+        ui.drawText("REGRET", BaseHUDRenderer.BOARD_CENTER_X, bannerY + 7f, 18f,
+                BaseHUDRenderer.withAlpha(0xFFFFFFFF, regretAlpha), Align.CENTER);
+    }
+}
