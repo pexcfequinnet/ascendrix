@@ -16,20 +16,57 @@ public final class ModeSelectScreen implements Screen {
     private record ModeEntry(
             GameMode mode,
             String title,
-            String subtitle,
+            String description,
+            int difficultyOutOf10,
             int accentRgba
     ) {}
 
     private static final List<ModeEntry> STANDARD_MODES = List.of(
-            new ModeEntry(GameMode.SPRINT, "SPRINT", "40 LINES  ·  TIME ATTACK", 0x06B6D4FF),
-            new ModeEntry(GameMode.MARATHON, "MARATHON", "150 LINES  ·  ENDURANCE", 0x4ADE80FF),
-            new ModeEntry(GameMode.ULTRA, "ULTRA", "2 MINUTES  ·  SCORE RUSH", 0xFB923CFF)
+            new ModeEntry(
+                    GameMode.SPRINT,
+                    "SPRINT",
+                    "Race the clock to finish fast.",
+                    2,
+                    0x06B6D4FF
+            ),
+            new ModeEntry(
+                    GameMode.MARATHON,
+                    "MARATHON",
+                    "Survive as speed steadily rises.",
+                    4,
+                    0x4ADE80FF
+            ),
+            new ModeEntry(
+                    GameMode.ULTRA,
+                    "ULTRA",
+                    "Score big before time runs out.",
+                    3,
+                    0xFB923CFF
+            )
     );
 
     private static final List<ModeEntry> MASTER_TIERS = List.of(
-            new ModeEntry(GameMode.MASTER, "MASTER", "GM GRADE  ·  HIGH GRAVITY", 0x3B82F6FF),
-            new ModeEntry(GameMode.MASTER_EXTRA, "MASTER EXTRA", "EXPERT TIER  ·  20G+", 0xC084FCFF),
-            new ModeEntry(GameMode.OVERDRIVE, "OVERDRIVE", "LIMIT BREAK  ·  SURVIVAL", 0xF87171FF)
+            new ModeEntry(
+                    GameMode.MASTER,
+                    "MASTER",
+                    "High-speed arcade survival.",
+                    8,
+                    0x3B82F6FF
+            ),
+            new ModeEntry(
+                    GameMode.MASTER_EXTRA,
+                    "MASTER EXTRA",
+                    "Unforgiving speed and hidden trials.",
+                    9,
+                    0xC084FCFF
+            ),
+            new ModeEntry(
+                    GameMode.OVERDRIVE,
+                    "OVERDRIVE",
+                    "The ultimate test of instinct.",
+                    10,
+                    0xF87171FF
+            )
     );
 
     private static final int SLOT_COUNT = 4; // 0: Sprint, 1: Marathon, 2: Ultra, 3: Master (scrollable)
@@ -106,24 +143,24 @@ public final class ModeSelectScreen implements Screen {
 
         ui.fillBackdrop(Sdl3UiRenderer.BG_DARK);
 
-        // 1. Header & Fitted Back Button
+        // 1. Minimal Header & Back Button
         backBtnX = 44f;
         backBtnY = 34f;
-        backBtnW = 136f;
-        backBtnH = 42f;
+        backBtnW = 132f;
+        backBtnH = 40f;
         boolean hoverBack = Sdl3UiRenderer.hitTest(mouseX, mouseY, backBtnX, backBtnY, backBtnW, backBtnH);
         drawFittedButton(ui, "< BACK", backBtnX, backBtnY, backBtnW, backBtnH,
-                0x1E2636FF, hoverBack, false, 15f);
+                0x1E2636FF, hoverBack, false, 14f);
 
-        drawFittedText(ui, "SELECT GAME MODE", cx, 55f, vw - 400f, 30f,
+        drawFittedText(ui, "SELECT MODE", cx, 54f, vw - 400f, 28f,
                 Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
 
         // 2. Four-Card Vertical Stack
         cardW = 620f;
-        cardH = 96f;
+        cardH = 92f;
         float cardGap = 16f;
         float startX = cx - cardW * 0.5f;
-        float startY = 128f;
+        float startY = 142f;
 
         for (int i = 0; i < SLOT_COUNT; i++) {
             float x = startX;
@@ -144,29 +181,33 @@ public final class ModeSelectScreen implements Screen {
             ui.fillRect(x, y, cardW, cardH, bg);
             ui.strokeRect(x, y, cardW, cardH, focused ? 2.0f : 1.0f, border);
 
-            // Left accent bar
-            ui.fillRect(x, y, 8f, cardH, entry.accentRgba());
+            // Left accent strip
+            ui.fillRect(x, y, 6f, cardH, entry.accentRgba());
 
-            // Mode Title & Subtitle (clamped inside card width)
+            // Left: Title & Vague One-Liner
             float textLeftX = x + 26f;
-            float rightReservedW = (focused || hovered) ? 112f : 24f;
-            float maxTextW = cardW - 26f - rightReservedW - 12f;
+            float rightReservedW = 135f;
+            float maxTextW = cardW - 26f - rightReservedW - 16f;
 
-            drawFittedText(ui, entry.title(), textLeftX, y + 32f, maxTextW, 24f,
+            drawFittedText(ui, entry.title(), textLeftX, y + 31f, maxTextW, 22f,
                     Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
-            drawFittedText(ui, entry.subtitle(), textLeftX, y + 66f, maxTextW, 13f,
+            drawFittedText(ui, entry.description(), textLeftX, y + 63f, maxTextW, 13f,
                     Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
 
-            if (focused || hovered) {
-                drawFittedText(ui, "SELECT >", x + cardW - 22f, y + cardH * 0.5f,
-                        96f, 14f, entry.accentRgba(), Align.RIGHT);
-            }
+            // Right: Clean Difficulty Readout
+            float rightEdgeX = x + cardW - 24f;
+            int diffColor = difficultyColor(entry.difficultyOutOf10());
 
-            // Outer Bracket Arrows flanking the Master card when multiple Master tiers are unlocked
+            drawFittedText(ui, "DIFFICULTY", rightEdgeX, y + 31f, rightReservedW, 10.5f,
+                    Sdl3UiRenderer.TEXT_MUTED, Align.RIGHT);
+            drawFittedText(ui, entry.difficultyOutOf10() + "/10", rightEdgeX, y + 58f, rightReservedW, 18f,
+                    diffColor, Align.RIGHT);
+
+            // Outer Bracket Arrows flanking the Master card when extra tiers are unlocked
             if (isMasterScrollable) {
-                masterArrowW = 46f;
+                masterArrowW = 44f;
                 masterArrowH = cardH;
-                float bracketGap = 10f;
+                float bracketGap = 12f;
 
                 masterPrevX = x - bracketGap - masterArrowW;
                 masterPrevY = y;
@@ -183,11 +224,18 @@ public final class ModeSelectScreen implements Screen {
             }
         }
 
-        // 3. Footer Hint (fitted to screen width)
+        // 3. Minimal Footer Hint
         String hint = canScrollMaster()
-                ? "UP/DOWN: MODE  ·  LEFT/RIGHT: MASTER TIER  ·  ENTER: CONFIRM  ·  ESC: BACK"
-                : "UP/DOWN: MODE  ·  ENTER / CLICK: CONFIRM  ·  ESC: BACK";
+                ? "UP/DOWN: MODE  ·  LEFT/RIGHT: MASTER TIER  ·  ENTER: SELECT  ·  ESC: BACK"
+                : "UP/DOWN: MODE  ·  ENTER / CLICK: SELECT  ·  ESC: BACK";
         drawFittedText(ui, hint, cx, vh - 26f, vw - 80f, 12f, Sdl3UiRenderer.TEXT_MUTED, Align.CENTER);
+    }
+
+    private static int difficultyColor(int rating) {
+        if (rating <= 3) return 0x4ADE80FF;
+        if (rating <= 6) return 0xFBBF24FF;
+        if (rating <= 8) return 0xFB923CFF;
+        return 0xF87171FF;
     }
 
     /* ========================== INPUT ========================== */
@@ -306,7 +354,7 @@ public final class ModeSelectScreen implements Screen {
         ui.strokeRect(vx, vy, vw, vh, hovered ? 2.0f : 1.0f, border);
 
         drawFittedText(ui, glyph, vx + vw * 0.5f, vy + vh * 0.5f,
-                vw - 12f, 22f, textColor, Align.CENTER);
+                vw - 12f, 20f, textColor, Align.CENTER);
     }
 
     private static void drawFittedText(Sdl3UiRenderer ui,

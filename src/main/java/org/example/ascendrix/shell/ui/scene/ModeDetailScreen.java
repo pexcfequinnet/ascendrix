@@ -404,14 +404,28 @@ public final class ModeDetailScreen implements Screen {
 
             if (i < topScores.size()) {
                 ScoreRecord record = topScores.get(i);
-                String timeStr = BaseHUDRenderer.formatTime(record.getElapsedMs());
-                String statText = (mode == GameMode.SPRINT)
-                        ? timeStr
-                        : record.getDisplayValue() + "  (" + timeStr + ")";
+                String timeStr = BaseHUDRenderer.formatTime(record.elapsedMs());
 
-                ui.drawText(statText, x + pad + 62f, ry + 11f, 14f,
+                String primaryStat;
+                String secondaryStat;
+                switch (mode) {
+                    case SPRINT -> {
+                        primaryStat = timeStr;
+                        secondaryStat = String.format(java.util.Locale.US, "%.2f PPS", record.pps());
+                    }
+                    case MARATHON, ULTRA -> {
+                        primaryStat = String.format(java.util.Locale.US, "%,d", record.score());
+                        secondaryStat = timeStr;
+                    }
+                    default -> { // MASTER, MASTER_EXTRA, OVERDRIVE
+                        primaryStat = record.grade();
+                        secondaryStat = timeStr;
+                    }
+                }
+
+                ui.drawText(primaryStat, x + pad + 62f, ry + 11f, 14f,
                         Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
-                ui.drawText(record.getPlayerName(), x + pad + rowW - 14f, ry + 11f, 14f,
+                ui.drawText(secondaryStat, x + pad + rowW - 14f, ry + 11f, 14f,
                         Sdl3UiRenderer.ACCENT_CYAN, Align.RIGHT);
             } else {
                 ui.drawText("---", x + pad + 62f, ry + 11f, 14f, Sdl3UiRenderer.TEXT_MUTED, Align.LEFT);

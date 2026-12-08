@@ -30,4 +30,6 @@ module org.example.ascendrix {
     exports org.example.ascendrix.core.mode.master_extra;
     exports org.example.ascendrix.core.mode.master;
     exports org.example.ascendrix.core.mode.overdrive;
+    exports org.example.ascendrix.core.replay;
+    opens org.example.ascendrix.core.replay to com.google.gson;
 }

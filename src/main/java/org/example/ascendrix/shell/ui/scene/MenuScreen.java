@@ -23,7 +23,7 @@ public final class MenuScreen implements Screen {
 
     private static final List<MenuItem> MENU_ITEMS = List.of(
             new MenuItem("PLAY", "SELECT GAME MODE & START RUN", Sdl3UiRenderer.ACCENT_CYAN, false),
-            new MenuItem("REPLAY", "WATCH SAVED RUNS  ·  COMING SOON", 0xF59E0BFF, true),
+            new MenuItem("REPLAY", "WATCH & MANAGE SAVED RUNS", 0xF59E0BFF, false),
             new MenuItem("SETTINGS", "CONTROLS, HANDLING (DAS/ARR) & AUDIO", Sdl3UiRenderer.ACCENT_BLUE, false),
             new MenuItem("EXIT", "QUIT ASCENDRIX", Sdl3UiRenderer.ACCENT_RED, false)
     );
@@ -85,7 +85,7 @@ public final class MenuScreen implements Screen {
         // 1. Clean Header Branding
         int titleColor = (goldFlashRemainingNs > 0L) ? Sdl3UiRenderer.ACCENT_GOLD : 0x00FFCCFF;
         ui.drawText("ASCENDRIX", cx, 88f, 56f, titleColor, Align.CENTER);
-        ui.drawText("HIGH-SPEED STACKING ENGINE", cx, 152f, 14f, Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
+        ui.drawText("HIGH-SPEED STACKING GAME", cx, 152f, 14f, Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
 
         // Subtle horizontal accent rule under title
         ui.fillRect(cx - 140f, 184f, 280f, 2f, Sdl3UiRenderer.BORDER_SUBTLE);
@@ -183,11 +183,11 @@ public final class MenuScreen implements Screen {
         // 2. Vertical Menu Navigation
         int count = MENU_ITEMS.size();
         switch (key) {
-            case UP, W -> {
+            case UP -> {
                 focusedIndex = (focusedIndex - 1 + count) % count;
                 playUiClick();
             }
-            case DOWN, S, TAB -> {
+            case DOWN, TAB -> {
                 focusedIndex = (focusedIndex + 1) % count;
                 playUiClick();
             }
@@ -232,9 +232,9 @@ public final class MenuScreen implements Screen {
         playUiClick();
         switch (index) {
             case 0 -> router.showModeSelect(); // PLAY -> opens mode selection screen
-            case 1 -> showStatus("REPLAY SYSTEM IS NOT IMPLEMENTED YET", 2_200_000_000L); // REPLAY placeholder
-            case 2 -> router.showOptions(); // SETTINGS
-            case 3 -> router.quit(); // EXIT
+            case 1 -> router.showReplay();     // REPLAY -> opens saved replay browser
+            case 2 -> router.showOptions();    // SETTINGS
+            case 3 -> router.quit();           // EXIT
             default -> {}
         }
     }

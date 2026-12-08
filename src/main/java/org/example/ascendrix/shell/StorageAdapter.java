@@ -2,14 +2,23 @@ package org.example.ascendrix.shell;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.ToNumberPolicy;
 import com.google.gson.reflect.TypeToken;
 import org.example.ascendrix.core.input.KeyBindingConfig;
+import org.example.ascendrix.core.input.KeyBindingConfig.InputAction;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
 import org.example.ascendrix.core.mode.GameMode;
+import org.example.ascendrix.core.piece.TetrominoType;
 import org.example.ascendrix.core.profile.*;
+import org.example.ascendrix.core.replay.EventKind;
+import org.example.ascendrix.core.replay.PiecePlacement;
+import org.example.ascendrix.core.replay.ReplayData;
+import org.example.ascendrix.core.replay.ReplayEvent;
+import org.example.ascendrix.core.replay.ReplayMetadata;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
@@ -17,20 +26,27 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 
 public class StorageAdapter {
     private static final Path DATA_DIR = Paths.get("data");
     private static final Path PROFILE_PATH = DATA_DIR.resolve("profile.json");
+    private static final Path REPLAY_DIR = DATA_DIR.resolve("replays");
 
     private static final boolean IS_WINDOWS = System.getProperty("os.name", "")
             .toLowerCase(Locale.ROOT)
             .contains("win");
-
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Gson GSON = new GsonBuilder()
+            .setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE)
+            .setPrettyPrinting()
+            .create();
+    private static final Gson COMPACT_GSON = new Gson();
 
     private static final Type MAP_OBJECT_TYPE = TypeToken.getParameterized(
             Map.class,
@@ -61,9 +77,12 @@ public class StorageAdapter {
             long bestSprint = getLong(raw, "bestSprintTimeMs", Long.MAX_VALUE);
             long bestMarathon = getLong(raw, "bestMarathonScore", 0L);
             long bestUltra = getLong(raw, "bestUltraScore", 0L);
-            boolean m10Gm = Boolean.TRUE.equals(raw.get("master10GM"));
-            boolean m11Gm = Boolean.TRUE.equals(raw.get("master11GM"));
-            boolean m11Unlocked = Boolean.TRUE.equals(raw.get("master11Unlocked"));
+            boolean masterGm = Boolean.TRUE.equals(raw.get("masterGM"))
+                    || Boolean.TRUE.equals(raw.get("master10GM"));
+            boolean masterExtraGm = Boolean.TRUE.equals(raw.get("masterExtraGM"))
+                    || Boolean.TRUE.equals(raw.get("master11GM"));
+            boolean masterExtraUnlocked = Boolean.TRUE.equals(raw.get("masterExtraUnlocked"))
+                    || Boolean.TRUE.equals(raw.get("master11Unlocked"));
             boolean odUnlocked = Boolean.TRUE.equals(raw.get("overdriveUnlocked"));
 
             var scores = parseScoreMap(raw.get("scores"));
@@ -77,9 +96,9 @@ public class StorageAdapter {
                     bestSprint,
                     bestMarathon,
                     bestUltra,
-                    m10Gm,
-                    m11Gm,
-                    m11Unlocked,
+                    masterGm,
+                    masterExtraGm,
+                    masterExtraUnlocked,
                     odUnlocked
             );
 
@@ -118,9 +137,9 @@ public class StorageAdapter {
             data.put("bestSprintTimeMs", profile.getBestSprintTimeMs());
             data.put("bestMarathonScore", profile.getBestMarathonScore());
             data.put("bestUltraScore", profile.getBestUltraScore());
-            data.put("master10GM", profile.isMaster10GM());
-            data.put("master11GM", profile.isMaster11GM());
-            data.put("master11Unlocked", profile.isMaster11Unlocked());
+            data.put("masterGM", profile.isMaster10GM());
+            data.put("masterExtraGM", profile.isMaster11GM());
+            data.put("masterExtraUnlocked", profile.isMaster11Unlocked());
             data.put("overdriveUnlocked", profile.isOverdriveUnlocked());
             data.put("handling", serializeHandling(profile.getHandlingConfig()));
             data.put("keybinds", new LinkedHashMap<>(profile.getKeyBindingConfig().toSerializableMap()));
@@ -162,20 +181,17 @@ public class StorageAdapter {
     public boolean recordAndSaveRun(
             PlayerProfile profile,
             GameMode mode,
-            String playerName,
-            long sortValue,
-            String displayValue,
-            long elapsedMs,
+            ScoreRecord record,
             boolean isClear,
             boolean achievedGM
     ) {
-        if (profile == null) return false;
+        if (profile == null || mode == null || record == null) {
+            System.err.println("[StorageAdapter] Skipping save: null profile, mode, or record");
+            return false;
+        }
         boolean newlyUnlocked = profile.recordRun(
                 mode,
-                playerName,
-                sortValue,
-                displayValue,
-                elapsedMs,
+                record,
                 isClear,
                 achievedGM
         );
@@ -274,26 +290,44 @@ public class StorageAdapter {
         }
 
         for (var entry : rawMap.entrySet()) {
-            if (!(entry.getKey() instanceof String mode) || !(entry.getValue() instanceof List<?> rawList)) {
+            if (!(entry.getKey() instanceof String rawMode) || !(entry.getValue() instanceof List<?> rawList)) {
                 continue;
             }
+            String modeKey = "MASTER_11".equalsIgnoreCase(rawMode)
+                    ? GameMode.MASTER_EXTRA.name()
+                    : rawMode.toUpperCase(Locale.ROOT);
+
             List<ScoreRecord> records = new ArrayList<>(rawList.size());
             for (Object itemObj : rawList) {
                 if (!(itemObj instanceof Map<?, ?> item)) continue;
 
-                String playerName = (item.get("playerName") instanceof String s) ? s : "PLAYER";
-                long sortValue = getRawLong(item.get("sortValue"), 0L);
-                String displayValue = (item.get("displayValue") instanceof String s)
-                        ? s
-                        : String.valueOf(sortValue);
                 long elapsedMs = getRawLong(item.get("elapsedMs"), 0L);
 
-                if (elapsedMs <= 0L && "SPRINT".equalsIgnoreCase(mode) && sortValue > 0L) {
-                    elapsedMs = sortValue;
-                }
-                records.add(new ScoreRecord(playerName, sortValue, displayValue, elapsedMs));
+                ScoreRecord record = switch (modeKey) {
+                    case "SPRINT" -> {
+                        long time = (elapsedMs > 0L) ? elapsedMs : getRawLong(item.get("sortValue"), 0L);
+                        double pps = getRawDouble(item.get("pps"), 0.0);
+                        yield ScoreRecord.forSprint(time, pps);
+                    }
+                    case "MARATHON", "ULTRA" -> {
+                        long score = item.containsKey("score")
+                                ? getRawLong(item.get("score"), 0L)
+                                : getRawLong(item.get("sortValue"), 0L);
+                        yield ScoreRecord.forScoreAttack(score, elapsedMs);
+                    }
+                    default -> { // MASTER, MASTER_EXTRA, OVERDRIVE
+                        String grade = (item.get("grade") instanceof String g)
+                                ? g
+                                : (item.get("displayValue") instanceof String d ? d : "");
+                        int gradeRank = item.containsKey("gradeRank")
+                                ? (int) getRawLong(item.get("gradeRank"), 0L)
+                                : (int) getRawLong(item.get("sortValue"), 0L);
+                        yield ScoreRecord.forGradeMode(gradeRank, grade, elapsedMs);
+                    }
+                };
+                records.add(record);
             }
-            result.put(mode, records);
+            result.put(modeKey, records);
         }
         return result;
     }
@@ -301,23 +335,246 @@ public class StorageAdapter {
     private Map<String, Object> serializeScoreMap(ScoreManager scoreManager) {
         Map<String, Object> serialized = new LinkedHashMap<>();
         for (var entry : scoreManager.getAllScoresSnapshot().entrySet()) {
+            String modeKey = "MASTER_11".equalsIgnoreCase(entry.getKey())
+                    ? GameMode.MASTER_EXTRA.name()
+                    : entry.getKey().toUpperCase(Locale.ROOT);
+
             List<Object> rawList = new ArrayList<>();
             for (ScoreRecord record : entry.getValue()) {
                 Map<String, Object> item = new LinkedHashMap<>();
-                item.put("playerName", record.getPlayerName());
-                item.put("sortValue", record.getSortValue());
-                item.put("displayValue", record.getDisplayValue());
-                item.put("elapsedMs", record.getElapsedMs());
+                switch (modeKey) {
+                    case "SPRINT" -> {
+                        item.put("elapsedMs", record.elapsedMs());
+                        item.put("pps", Math.round(record.pps() * 100.0) / 100.0);
+                    }
+                    case "MARATHON", "ULTRA" -> {
+                        item.put("score", record.score());
+                        item.put("elapsedMs", record.elapsedMs());
+                    }
+                    default -> { // MASTER, MASTER_EXTRA, OVERDRIVE
+                        item.put("grade", record.grade());
+                        item.put("gradeRank", record.gradeRank());
+                        item.put("elapsedMs", record.elapsedMs());
+                    }
+                }
                 rawList.add(item);
             }
-            serialized.put(entry.getKey(), rawList);
+            serialized.put(modeKey, rawList);
         }
         return serialized;
     }
 
-    public Path getProfilePath() {
-        return PROFILE_PATH;
+    // ==================== Replays Persistence ====================
+
+    public Path saveReplay(ReplayData replay) {
+        Objects.requireNonNull(replay, "replay");
+        try {
+            Files.createDirectories(REPLAY_DIR);
+            String safeId = replay.getReplayId().replaceAll("[^a-zA-Z0-9._-]", "_");
+            Path target = REPLAY_DIR.resolve(safeId + ".json");
+            String json = formatReplayJson(replay);
+            Files.writeString(target, json, StandardCharsets.UTF_8);
+            return target;
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to save replay: " + replay.getReplayId(), e);
+        }
     }
+
+    public Optional<ReplayData> loadReplay(String replayId) {
+        if (replayId == null || replayId.isBlank()) return Optional.empty();
+        String safeId = replayId.replaceAll("[^a-zA-Z0-9._-]", "_");
+        Path file = REPLAY_DIR.resolve(safeId + ".json");
+        if (!Files.exists(file)) return Optional.empty();
+
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            Map<String, Object> raw = GSON.fromJson(reader, MAP_OBJECT_TYPE);
+            if (raw == null || raw.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(parseReplay(raw));
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    public List<ReplayMetadata> listReplays() {
+        if (!Files.isDirectory(REPLAY_DIR)) return List.of();
+        List<ReplayMetadata> list = new ArrayList<>();
+        try (var stream = Files.list(REPLAY_DIR)) {
+            stream.filter(p -> p.toString().endsWith(".json"))
+                    .forEach(path -> {
+                        try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+                            Map<String, Object> raw = GSON.fromJson(reader, MAP_OBJECT_TYPE);
+                            if (raw != null && !raw.isEmpty()) {
+                                list.add(parseReplayMetadata(raw));
+                            }
+                        } catch (Exception ignored) {
+                            // Skip corrupted replay file
+                        }
+                    });
+        } catch (IOException ignored) {
+        }
+        list.sort(Comparator.comparingLong(ReplayMetadata::getRecordedAtEpochMs).reversed());
+        return list;
+    }
+
+    public boolean deleteReplay(String replayId) {
+        if (replayId == null || replayId.isBlank()) return false;
+        String safeId = replayId.replaceAll("[^a-zA-Z0-9._-]", "_");
+        try {
+            return Files.deleteIfExists(REPLAY_DIR.resolve(safeId + ".json"));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Pretty-prints top-level replay metadata while keeping each ReplayEvent and PiecePlacement
+     * on a single compact line so full runs stay ~400-550 lines instead of 3,600+.
+     */
+    private String formatReplayJson(ReplayData replay) {
+        StringBuilder sb = new StringBuilder(16_384);
+        sb.append("{\n");
+        sb.append("  \"replayId\": ").append(COMPACT_GSON.toJson(replay.getReplayId())).append(",\n");
+        sb.append("  \"playerName\": ").append(COMPACT_GSON.toJson(replay.getPlayerName())).append(",\n");
+        sb.append("  \"recordedAtEpochMs\": ").append(replay.getRecordedAtEpochMs()).append(",\n");
+        sb.append("  \"mode\": ").append(COMPACT_GSON.toJson(replay.getMode().name())).append(",\n");
+        sb.append("  \"rngSeed\": \"").append(replay.getRngSeed()).append("\",\n");
+        sb.append("  \"cleared\": ").append(replay.isCleared()).append(",\n");
+        sb.append("  \"record\": ").append(COMPACT_GSON.toJson(replay.getRecord())).append(",\n");
+        sb.append("  \"handling\": ").append(COMPACT_GSON.toJson(serializeHandling(replay.getHandling()))).append(",\n");
+
+        List<ReplayEvent> events = replay.getEvents();
+        sb.append("  \"events\": [");
+        if (!events.isEmpty()) {
+            sb.append('\n');
+            for (int i = 0; i < events.size(); i++) {
+                ReplayEvent ev = events.get(i);
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("t", ev.getOffsetNs());
+                m.put("k", ev.getKind().name());
+                m.put("a", ev.getAction().name());
+                sb.append("    ").append(COMPACT_GSON.toJson(m));
+                if (i + 1 < events.size()) sb.append(',');
+                sb.append('\n');
+            }
+            sb.append("  ");
+        }
+        sb.append("],\n");
+
+        List<PiecePlacement> placements = replay.getPlacements();
+        sb.append("  \"placements\": [");
+        if (!placements.isEmpty()) {
+            sb.append('\n');
+            for (int i = 0; i < placements.size(); i++) {
+                PiecePlacement p = placements.get(i);
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("i", p.getPieceIndex());
+                m.put("t", p.getOffsetMs());
+                m.put("p", p.getType().name());
+                m.put("x", p.getX());
+                m.put("y", p.getY());
+                m.put("r", p.getRotation());
+                m.put("c", p.getCells());
+                m.put("l", p.getLinesCleared());
+                sb.append("    ").append(COMPACT_GSON.toJson(m));
+                if (i + 1 < placements.size()) sb.append(',');
+                sb.append('\n');
+            }
+            sb.append("  ");
+        }
+        sb.append("]\n");
+        sb.append("}\n");
+        return sb.toString();
+    }
+
+    private ReplayMetadata parseReplayMetadata(Map<String, Object> raw) {
+        String replayId = String.valueOf(raw.get("replayId"));
+        String playerName = String.valueOf(raw.getOrDefault("playerName", "PLAYER"));
+        long recordedAt = getLong(raw, "recordedAtEpochMs", 0L);
+        GameMode mode = GameMode.valueOf(String.valueOf(raw.get("mode")));
+        boolean cleared = Boolean.TRUE.equals(raw.get("cleared"));
+
+        ScoreRecord record;
+        if (raw.get("record") instanceof Map<?, ?> recMap) {
+            long sortVal = getRawLong(recMap.get("sortValue"), 0L);
+            long elapsedMs = getRawLong(recMap.get("elapsedMs"), 0L);
+            double pps = (recMap.get("pps") instanceof Number n) ? n.doubleValue() : 0.0;
+            String grade = (recMap.get("grade") != null) ? String.valueOf(recMap.get("grade")) : "";
+            record = new ScoreRecord(sortVal, elapsedMs, pps, grade);
+        } else {
+            long legacyMs = getLong(raw, "durationMs", 0L);
+            String legacyText = String.valueOf(raw.getOrDefault("finalResultText", ""));
+            record = new ScoreRecord(0L, legacyMs, 0.0, legacyText);
+        }
+
+        return new ReplayMetadata(replayId, playerName, recordedAt, mode, cleared, record);
+    }
+
+    private ReplayData parseReplay(Map<String, Object> raw) {
+        ReplayMetadata meta = parseReplayMetadata(raw);
+        Object rawSeed = raw.get("rngSeed");
+        long rngSeed = (rawSeed instanceof Number n)
+                ? n.longValue()
+                : Long.parseLong(String.valueOf(rawSeed));
+        HandlingConfig handling = parseHandling(raw.get("handling"));
+
+        List<ReplayEvent> events = new ArrayList<>();
+        if (raw.get("events") instanceof List<?> rawEvents) {
+            for (Object itemObj : rawEvents) {
+                if (!(itemObj instanceof Map<?, ?> m)) continue;
+                long t = getRawLong(m.get("t"), 0L);
+                EventKind kind = EventKind.valueOf(String.valueOf(m.get("k")));
+                InputAction action = InputAction.valueOf(String.valueOf(m.get("a")));
+                events.add(new ReplayEvent(t, kind, action));
+            }
+        }
+
+        List<PiecePlacement> placements = new ArrayList<>();
+        if (raw.get("placements") instanceof List<?> rawPlacements) {
+            for (Object itemObj : rawPlacements) {
+                if (!(itemObj instanceof Map<?, ?> m)) continue;
+                int index = (int) getRawLong(m.get("i"), placements.size());
+                long offsetMs = getRawLong(m.get("t"), 0L);
+                TetrominoType type = TetrominoType.valueOf(String.valueOf(m.get("p")));
+                int x = (int) getRawLong(m.get("x"), 0L);
+                int y = (int) getRawLong(m.get("y"), 0L);
+                int rotation = (int) getRawLong(m.get("r"), 0L);
+                int linesCleared = (int) getRawLong(m.get("l"), 0L);
+                int[][] cells = parseCells(m.get("c"));
+                placements.add(new PiecePlacement(index, offsetMs, type, x, y, rotation, cells, linesCleared));
+            }
+        }
+
+        return new ReplayData(
+                meta.getReplayId(),
+                meta.getPlayerName(),
+                meta.getRecordedAtEpochMs(),
+                meta.getMode(),
+                rngSeed,
+                handling,
+                meta.isCleared(),
+                meta.getRecord(),
+                events,
+                placements
+        );
+    }
+
+    private int[][] parseCells(Object rawCells) {
+        if (!(rawCells instanceof List<?> outer)) {
+            return new int[0][2];
+        }
+        int[][] cells = new int[outer.size()][2];
+        for (int i = 0; i < outer.size(); i++) {
+            if (outer.get(i) instanceof List<?> pair && pair.size() >= 2) {
+                cells[i][0] = (int) getRawLong(pair.get(0), 0L);
+                cells[i][1] = (int) getRawLong(pair.get(1), 0L);
+            }
+        }
+        return cells;
+    }
+
+    // ==================== Raw Map Helpers ====================
 
     private long getLong(Map<String, Object> map, String key, long fallback) {
         return getRawLong(map.get(key), fallback);

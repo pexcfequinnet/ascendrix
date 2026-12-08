@@ -13,9 +13,11 @@ public class PlayerProfile {
     public static final long OVERDRIVE_SPRINT_MAX_MS = 30_000L;         // <= 0:30.00
     public static final long OVERDRIVE_MARATHON_MIN_SCORE = 400_000L;   // Clear with >= 400,000
     public static final long OVERDRIVE_ULTRA_MIN_SCORE = 500_000L;      // Clear with >= 500,000
+
     private final ScoreManager scoreManager = new ScoreManager();
     private final KeyBindingConfig keyBindingConfig = new KeyBindingConfig();
     private HandlingConfig handlingConfig = HandlingConfig.defaultConfig();
+
     private long bestSprintTimeMs = Long.MAX_VALUE;
     private long bestMarathonScore = 0L;
     private long bestUltraScore = 0L;
@@ -31,24 +33,10 @@ public class PlayerProfile {
     private double bgmVolume = DEFAULT_BGM_VOLUME;
     private double seVolume = DEFAULT_SE_VOLUME;
     private boolean muted = false;
-    // Graphic
+
+    // Graphics
     private GraphicsBackend graphicsBackend = GraphicsBackend.WAYLAND;
     private boolean vsyncEnabled = true;
-
-    public GraphicsBackend getGraphicsBackend() {
-        return (graphicsBackend != null) ? graphicsBackend : GraphicsBackend.X11;
-    }
-
-    public void setGraphicsBackend(GraphicsBackend graphicsBackend) {
-        this.graphicsBackend = (graphicsBackend != null) ? graphicsBackend : GraphicsBackend.X11;
-    }
-    public boolean isVsyncEnabled() {
-        return vsyncEnabled;
-    }
-
-    public void setVsyncEnabled(boolean vsyncEnabled) {
-        this.vsyncEnabled = vsyncEnabled;
-    }
 
     // Sticky unlock flags: once unlocked, modes stay unlocked permanently
     private boolean master11Unlocked = false;
@@ -95,50 +83,48 @@ public class PlayerProfile {
      */
     public boolean recordRun(
             GameMode mode,
-            String playerName,
-            long sortValue,
-            String displayValue,
-            long elapsedMs,
+            ScoreRecord record,
             boolean isClear,
             boolean achievedGM
     ) {
+        if (mode == null || record == null) {
+            return false;
+        }
+
         boolean wasM11Unlocked = isMaster11Unlocked();
         boolean wasOdUnlocked = isOverdriveUnlocked();
 
-        String modeKey = mode.name();
-        long resolvedElapsedMs = (elapsedMs <= 0L && mode == GameMode.SPRINT && sortValue > 0L)
-                ? sortValue
-                : Math.max(0L, elapsedMs);
+        long elapsedMs = record.elapsedMs();
 
         // 1. Update Top-10 Leaderboard (skip incomplete/0ms Sprint runs)
-        if (!(mode == GameMode.SPRINT && (sortValue <= 0L || resolvedElapsedMs <= 0L))) {
-            scoreManager.addScore(modeKey, playerName, sortValue, displayValue, resolvedElapsedMs);
+        if (!(mode == GameMode.SPRINT && elapsedMs <= 0L)) {
+            scoreManager.addScore(mode.name(), record);
         }
 
         // 2. Update Progression Milestones (only cleared runs count toward unlock milestones)
         switch (mode) {
             case SPRINT -> {
-                if (isClear && resolvedElapsedMs > 0L && resolvedElapsedMs < bestSprintTimeMs) {
-                    bestSprintTimeMs = resolvedElapsedMs;
+                if (isClear && elapsedMs > 0L && elapsedMs < bestSprintTimeMs) {
+                    bestSprintTimeMs = elapsedMs;
                 }
             }
             case MARATHON -> {
-                if (isClear && sortValue > bestMarathonScore) {
-                    bestMarathonScore = sortValue;
+                if (isClear && record.score() > bestMarathonScore) {
+                    bestMarathonScore = record.score();
                 }
             }
             case ULTRA -> {
-                if (isClear && sortValue > bestUltraScore) {
-                    bestUltraScore = sortValue;
+                if (isClear && record.score() > bestUltraScore) {
+                    bestUltraScore = record.score();
                 }
             }
             case MASTER -> {
-                if (achievedGM) {
+                if (achievedGM || "GM".equalsIgnoreCase(record.grade())) {
                     master10GM = true;
                 }
             }
             case MASTER_EXTRA -> {
-                if (achievedGM) {
+                if (achievedGM || "GM".equalsIgnoreCase(record.grade())) {
                     master11GM = true;
                 }
             }
@@ -190,6 +176,24 @@ public class PlayerProfile {
                         && master11GM
         );
     }
+
+    // Graphics config
+    public GraphicsBackend getGraphicsBackend() {
+        return (graphicsBackend != null) ? graphicsBackend : GraphicsBackend.X11;
+    }
+
+    public void setGraphicsBackend(GraphicsBackend graphicsBackend) {
+        this.graphicsBackend = (graphicsBackend != null) ? graphicsBackend : GraphicsBackend.X11;
+    }
+
+    public boolean isVsyncEnabled() {
+        return vsyncEnabled;
+    }
+
+    public void setVsyncEnabled(boolean vsyncEnabled) {
+        this.vsyncEnabled = vsyncEnabled;
+    }
+
     // Volume config
     public double getMasterVolume() { return masterVolume; }
     public void setMasterVolume(double masterVolume) {

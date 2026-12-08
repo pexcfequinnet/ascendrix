@@ -43,7 +43,8 @@ public class AudioManager {
     private static final String CLASSPATH_BGM_PREFIX = "/audio/bgm/";
 
     private static final int MAX_ACTIVE_VOICES = 16;
-    private static final int FALLBACK_SAMPLE_RATE = 48000;
+    private static final int FALLBACK_SAMPLE_RATE = 44100;
+    private static final long BGM_FADE_OUT_NS = 1_000_000_000L; // 1.0 second
 
     private static final VarHandle SPEC_FREQ =
             Sdl3Native.SDL_AUDIO_SPEC_LAYOUT.varHandle(groupElement("freq"));
@@ -51,6 +52,7 @@ public class AudioManager {
     private final int systemSampleRate;
     private final AudioFormat outputFormat;
     private final int mixChunkFrames;
+    private final BgmLoopConfig loopConfig = new BgmLoopConfig();
 
     private volatile double masterVolume = PlayerProfile.DEFAULT_MASTER_VOLUME;
     private volatile double bgmVolume = PlayerProfile.DEFAULT_BGM_VOLUME;
@@ -60,6 +62,9 @@ public class AudioManager {
     private final Map<SoundEffect, PcmBuffer> seBuffers = new ConcurrentHashMap<>();
     private final ConcurrentLinkedQueue<ActiveVoice> activeVoices = new ConcurrentLinkedQueue<>();
 
+    private volatile long bgmFadeStartNs = -1L;
+    private volatile double bgmFadeMultiplier = 1.0;
+    private volatile BgmTrack suppressedTrack = null;
     private volatile BgmStream activeBgm;
     private volatile boolean bgmPaused = false;
     private volatile BgmTrack currentTrack;
@@ -94,6 +99,10 @@ public class AudioManager {
 
     public int getSystemSampleRate() {
         return systemSampleRate;
+    }
+
+    public BgmLoopConfig getLoopConfig() {
+        return loopConfig;
     }
 
     /* ========================== SYSTEM SAMPLE RATE DETECTION ========================== */
@@ -182,6 +191,7 @@ public class AudioManager {
     }
 
     public void reloadMods() {
+        loopConfig.reload();
         seBuffers.clear();
         startAsyncPreload();
         if (currentTrack != null) {
@@ -190,6 +200,14 @@ public class AudioManager {
             loadingTrack = null;
             playBgm(trackToRestart);
         }
+    }
+
+    private String resolveBgmUri(BgmTrack track) {
+        Path assigned = loopConfig.get(track).resolveAssignedPath();
+        if (assigned != null) {
+            return assigned.toUri().toString();
+        }
+        return resolveAudioUri(EXTERNAL_BGM_DIR, CLASSPATH_BGM_PREFIX, track.getFileStem());
     }
 
     private String resolveAudioUri(Path externalDir, String classpathPrefix, String fileStem) {
@@ -238,7 +256,7 @@ public class AudioManager {
             if (!muted) {
                 BgmStream bgm = activeBgm;
                 if (bgm != null && !bgmPaused) {
-                    float bgmGain = (float) clamp(masterVolume * bgmVolume);
+                    float bgmGain = (float) clamp(masterVolume * bgmVolume * bgmFadeMultiplier);
                     if (bgmGain > 0.0005f) {
                         bgm.mixLoopInto(mixL, mixR, mixChunkFrames, bgmGain);
                     }
@@ -306,55 +324,108 @@ public class AudioManager {
     /* ========================== BACKGROUND MUSIC (BGM) ========================== */
 
     public void playModeBgm(GameMode mode) {
-        updateModeBgm(mode, 0, 1, false, RollPhase.NORMAL);
+        suppressedTrack = null;
+        bgmFadeStartNs = -1L;
+        bgmFadeMultiplier = 1.0;
+        updateModeBgm(mode, 0, 0, 1, false, RollPhase.NORMAL);
     }
 
     public void updateModeBgm(GameMode mode, int level, int speedLevel, boolean rollActive, RollPhase rollPhase) {
-        playBgm(BgmTrack.resolve(mode, level, speedLevel, rollActive, rollPhase));
+        updateModeBgm(mode, level, 0, speedLevel, rollActive, rollPhase);
     }
 
-    public synchronized void playBgm(BgmTrack requestedTrack) {
-        if (requestedTrack == null) return;
+    public void updateModeBgm(GameMode mode, int level, int lines, int speedLevel, boolean rollActive, RollPhase rollPhase) {
+        BgmTrack target = BgmTrack.resolve(mode, level, speedLevel, rollActive, rollPhase);
 
-        // Already playing or already loading this exact track — do NOT spawn duplicate loader threads
-        if (requestedTrack == currentTrack && (activeBgm != null || loadingTrack == requestedTrack)) {
-            bgmPaused = false;
+        // Once the new section's track starts, lift fade-out suppression
+        if (suppressedTrack != null && target != suppressedTrack) {
+            suppressedTrack = null;
+            bgmFadeStartNs = -1L;
+            bgmFadeMultiplier = 1.0;
+        }
+
+        if (BgmTrack.shouldFadeOutBeforeTransition(mode, level, lines, speedLevel, rollActive, rollPhase)) {
+            suppressedTrack = target;
+            if (bgmFadeStartNs < 0L) {
+                bgmFadeStartNs = System.nanoTime();
+            }
+            updateBgmFadeOut(System.nanoTime());
             return;
         }
 
-        currentTrack = requestedTrack;
-        loadingTrack = requestedTrack;
-        bgmPaused = false;
-        activeBgm = null;
-        int gen = bgmGeneration.incrementAndGet();
+        if (target == suppressedTrack) {
+            return;
+        }
 
-        String uri = resolveAudioUri(EXTERNAL_BGM_DIR, CLASSPATH_BGM_PREFIX, requestedTrack.getFileStem());
+        playBgm(target);
+    }
+
+    private void updateBgmFadeOut(long nowNs) {
+        if (bgmFadeStartNs < 0L) return;
+
+        long elapsed = nowNs - bgmFadeStartNs;
+        if (elapsed >= BGM_FADE_OUT_NS) {
+            bgmFadeMultiplier = 0.0;
+            stopBgm();
+        } else {
+            bgmFadeMultiplier = Math.clamp(1.0 - ((double) elapsed / BGM_FADE_OUT_NS), 0.0, 1.0);
+        }
+    }
+
+    public void playBgm(BgmTrack track) {
+        if (track == null) {
+            stopBgm();
+            return;
+        }
+
+        final int gen;
+        synchronized (this) {
+            if ((track == currentTrack && activeBgm != null) || track == loadingTrack) {
+                return;
+            }
+            stopBgm();
+            loadingTrack = track;
+            gen = bgmGeneration.get();
+        }
+
+        String uri = resolveBgmUri(track);
         if (uri == null) {
-            loadingTrack = null;
+            synchronized (this) {
+                if (gen == bgmGeneration.get()) {
+                    currentTrack = track;
+                    loadingTrack = null;
+                }
+            }
             return;
         }
-
-        int fadeInSamples = Math.max(1, Math.round(systemSampleRate * 0.020f)); // 20ms click-free fade-in
 
         Thread bgmLoader = new Thread(() -> {
             try {
                 PcmBuffer buffer = loadPcmBuffer(uri);
-                synchronized (AudioManager.this) {
-                    if (bgmGeneration.get() == gen && currentTrack == requestedTrack && running) {
-                        double step = buffer.sampleRate / systemSampleRate;
-                        activeBgm = new BgmStream(buffer.samples, step, fadeInSamples);
+                double step = buffer.sampleRate / systemSampleRate;
+                int fadeInSamples = Math.max(1, Math.round(systemSampleRate * 0.020f));
+                int totalFrames = Math.max(1, buffer.samples.length / 2);
+                int loopStartFrame = loopConfig.get(track).toFrame(buffer.sampleRate, totalFrames);
+
+                BgmStream stream = new BgmStream(buffer.samples, step, fadeInSamples, loopStartFrame);
+
+                synchronized (this) {
+                    if (gen == bgmGeneration.get()) {
+                        activeBgm = stream;
+                        currentTrack = track;
                         loadingTrack = null;
                     }
                 }
             } catch (Exception e) {
-                synchronized (AudioManager.this) {
-                    if (bgmGeneration.get() == gen) {
+                System.err.println("Failed to load BGM [" + track.getFileStem() + "]: " + e.getMessage());
+                synchronized (this) {
+                    if (gen == bgmGeneration.get()) {
+                        currentTrack = track;
                         loadingTrack = null;
                     }
                 }
-                System.err.println("Failed to play BGM [" + requestedTrack.getFileStem() + "]: " + e.getMessage());
             }
-        }, "ascendrix-bgm-loader-" + gen);
+        }, "ascendrix-bgm-loader");
         bgmLoader.setDaemon(true);
         bgmLoader.start();
     }
@@ -373,6 +444,8 @@ public class AudioManager {
         bgmPaused = false;
         currentTrack = null;
         loadingTrack = null;
+        bgmFadeStartNs = -1L;
+        bgmFadeMultiplier = 1.0;
     }
 
     public void shutdown() {
@@ -528,14 +601,18 @@ public class AudioManager {
     private static final class BgmStream {
         private final short[] samples;
         private final int totalFrames;
+        private final int loopStartFrame;
+        private final int loopLengthFrames;
         private final double step;
         private final int fadeInSamples;
         private double framePos = 0.0;
         private int playedSamples = 0;
 
-        BgmStream(short[] samples, double step, int fadeInSamples) {
+        BgmStream(short[] samples, double step, int fadeInSamples, int loopStartFrame) {
             this.samples = samples;
             this.totalFrames = Math.max(1, samples.length / 2);
+            this.loopStartFrame = Math.clamp(loopStartFrame, 0, this.totalFrames - 1);
+            this.loopLengthFrames = Math.max(1, this.totalFrames - this.loopStartFrame);
             this.step = step;
             this.fadeInSamples = Math.max(1, fadeInSamples);
         }
@@ -544,10 +621,10 @@ public class AudioManager {
             for (int i = 0; i < chunkFrames; i++) {
                 int idx0 = (int) framePos;
                 if (idx0 >= totalFrames) {
-                    framePos %= totalFrames;
+                    framePos = wrapLoopPosition(framePos);
                     idx0 = (int) framePos;
                 }
-                int idx1 = (idx0 + 1) % totalFrames;
+                int idx1 = (idx0 + 1 < totalFrames) ? (idx0 + 1) : loopStartFrame;
                 float frac = (float) (framePos - idx0);
 
                 int base0 = idx0 * 2;
@@ -565,9 +642,14 @@ public class AudioManager {
                 mixR[i] += (int) (r * envGain);
                 framePos += step;
                 if (framePos >= totalFrames) {
-                    framePos %= totalFrames;
+                    framePos = wrapLoopPosition(framePos);
                 }
             }
+        }
+
+        private double wrapLoopPosition(double pos) {
+            double overflow = (pos - totalFrames) % loopLengthFrames;
+            return loopStartFrame + overflow;
         }
     }
 }

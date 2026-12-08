@@ -27,15 +27,19 @@ public class TetrominoQueue {
         reset();
     }
 
-    /* ========================== QUEUE OPERATIONS ========================== */
-
     public TetrominoType next() {
+        if (preview.isEmpty()) {
+            fillPreview();
+        }
         TetrominoType next = preview.poll();
         fillPreview();
         return next;
     }
 
     public TetrominoType peek() {
+        if (preview.isEmpty()) {
+            fillPreview();
+        }
         return preview.peek();
     }
 
@@ -51,9 +55,9 @@ public class TetrominoQueue {
     }
 
     private void refillBag() {
-        List<TetrominoType> shuffled = new ArrayList<>(BAG_PIECES);
-        Collections.shuffle(shuffled, random);
-        bag.addAll(shuffled);
+        List<TetrominoType> list = new ArrayList<>(BAG_PIECES);
+        Collections.shuffle(list, random); // Must pass `random` here
+        bag.addAll(list);
     }
 
     private TetrominoType getNextFromBag() {
@@ -68,8 +72,6 @@ public class TetrominoQueue {
             preview.add(getNextFromBag());
         }
     }
-
-    /* ========================== DROP TELEMETRY ========================== */
 
     public enum DropType {
         SOFT,

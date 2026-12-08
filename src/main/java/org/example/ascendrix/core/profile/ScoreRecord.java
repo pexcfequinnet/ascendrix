@@ -1,25 +1,37 @@
 package org.example.ascendrix.core.profile;
 
-public class ScoreRecord {
-    private final String playerName;
-    private final long sortValue;      // Asc ms for SPRINT; Desc score/grade/level for other modes
-    private final String displayValue; // Primary metric (or empty for SPRINT)
-    private final long elapsedMs;      // Run duration in ms across all modes
-
-
-    public ScoreRecord(String playerName, long sortValue, String displayValue) {
-        this(playerName, sortValue, displayValue, 0L);
+public record ScoreRecord(
+        long sortValue,
+        long elapsedMs,
+        double pps,
+        String grade
+) {
+    public ScoreRecord {
+        if (elapsedMs < 0L) elapsedMs = 0L;
+        if (pps < 0.0 || Double.isNaN(pps) || Double.isInfinite(pps)) pps = 0.0;
+        if (grade == null) grade = "";
     }
 
-    public ScoreRecord(String playerName, long sortValue, String displayValue, long elapsedMs) {
-        this.playerName = (playerName == null || playerName.isBlank()) ? "PLAYER" : playerName.trim();
-        this.sortValue = sortValue;
-        this.displayValue = (displayValue != null) ? displayValue : String.valueOf(sortValue);
-        this.elapsedMs = Math.max(0L, elapsedMs);
+    /** Sprint: ranked by lowest time (tie-broken by highest PPS). */
+    public static ScoreRecord forSprint(long elapsedMs, double pps) {
+        return new ScoreRecord(elapsedMs, elapsedMs, pps, "");
     }
 
-    public String getPlayerName()   { return playerName; }
-    public long getSortValue()      { return sortValue; }
-    public String getDisplayValue() { return displayValue; }
-    public long getElapsedMs()      { return elapsedMs; }
+    /** Marathon & Ultra: ranked by highest score (tie-broken by lowest time). */
+    public static ScoreRecord forScoreAttack(long score, long elapsedMs) {
+        return new ScoreRecord(score, elapsedMs, 0.0, "");
+    }
+
+    /** Master 1.0, Master 1.1 & Overdrive: ranked by highest gradeRank (tie-broken by lowest time). */
+    public static ScoreRecord forGradeMode(int gradeRank, String grade, long elapsedMs) {
+        return new ScoreRecord(gradeRank, elapsedMs, 0.0, grade);
+    }
+
+    public long score() {
+        return sortValue;
+    }
+
+    public int gradeRank() {
+        return (int) sortValue;
+    }
 }

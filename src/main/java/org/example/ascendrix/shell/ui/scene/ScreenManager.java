@@ -4,7 +4,9 @@ import org.example.ascendrix.core.input.InputController;
 import org.example.ascendrix.core.input.KeyBindingConfig;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
 import org.example.ascendrix.core.mode.GameMode;
+import org.example.ascendrix.core.mode.SprintRuleset;
 import org.example.ascendrix.core.profile.PlayerProfile;
+import org.example.ascendrix.core.replay.ReplayData;
 import org.example.ascendrix.core.state.GameResult;
 import org.example.ascendrix.core.state.GameSession;
 import org.example.ascendrix.shell.StorageAdapter;
@@ -88,6 +90,14 @@ public final class ScreenManager implements ScreenRouter {
     }
 
     @Override
+    public void showReplay() {
+        if (audioManager != null) {
+            audioManager.playBgm(BgmTrack.MENU);
+        }
+        setScreen(new ReplayScreen(this, storageAdapter));
+    }
+
+    @Override
     public void startGame(GameMode mode) {
         inputController.resetState();
         if (audioManager != null) {
@@ -97,23 +107,48 @@ public final class ScreenManager implements ScreenRouter {
     }
 
     @Override
+    public void startReplay(ReplayData replay) {
+        if (replay == null) return;
+        inputController.resetState();
+        if (audioManager != null) {
+            audioManager.stopBgm();
+        }
+        setScreen(new GameScreen(this, inputController, gameplayRenderer, replay));
+    }
+
+    @Override
     public void showGameEnd(GameMode mode, GameSession session) {
+        showGameEnd(mode, session, null);
+    }
+
+    @Override
+    public void showGameEnd(GameMode mode, GameSession session, ReplayData completedReplay) {
         if (audioManager != null) {
             audioManager.stopBgm();
         }
 
-        GameResult base = session.getRuleset().getResult();
-        long elapsedMs = session.getTimer().getElapsedMs();
+        GameResult result = session.getRuleset().getResult();
+        long elapsedMs = (result != null && result.elapsedMs() > 0L)
+                ? result.elapsedMs()
+                : session.getTimer().getElapsedMs();
 
+        double pps = 0.0;
+        if (session.getRuleset() instanceof SprintRuleset sprint && elapsedMs > 0L) {
+            pps = (sprint.getPiecesPlaced() * 1000.0) / elapsedMs;
+        }
+
+        boolean isClear = session.isCleared();
         setScreen(new GameEndScreen(
+                pps,
                 this,
                 playerProfile,
                 storageAdapter,
                 mode,
-                session.isCleared(),
-                base.displayText(),
-                base.asSortValue(),
-                elapsedMs
+                isClear,
+                result != null ? result.displayText() : "",
+                result != null ? result.asSortValue() : 0L,
+                elapsedMs,
+                completedReplay
         ));
     }
 
@@ -184,6 +219,7 @@ public final class ScreenManager implements ScreenRouter {
         }
         return playerHandling;
     }
+
     @Override
     public void showModeSelect() {
         setScreen(new ModeSelectScreen(this));

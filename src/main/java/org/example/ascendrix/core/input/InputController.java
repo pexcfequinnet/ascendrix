@@ -71,7 +71,22 @@ public class InputController {
         handleDebugShortcuts(key);
 
         InputAction action = bindingConfig.getActionForKey(key);
-        if (action == null) return;
+        if (action != null) {
+            onActionDown(action, timestampNs);
+        }
+    }
+
+    public void onKeyUp(GameKey key) {
+        if (key == null || key == GameKey.UNKNOWN || inputBuffer == null) return;
+
+        InputAction action = bindingConfig.getActionForKey(key);
+        if (action != null) {
+            onActionUp(action);
+        }
+    }
+
+    public void onActionDown(InputAction action, long timestampNs) {
+        if (action == null || session == null || inputBuffer == null) return;
 
         switch (action) {
             case LEFT -> {
@@ -127,20 +142,17 @@ public class InputController {
         }
     }
 
-    public void onKeyUp(GameKey key) {
-        if (key == null || key == GameKey.UNKNOWN || inputBuffer == null) return;
-
-        InputAction action = bindingConfig.getActionForKey(key);
-        if (action == null) return;
+    public void onActionUp(InputAction action) {
+        if (action == null || inputBuffer == null) return;
 
         switch (action) {
             case LEFT -> {
                 left = false;
-                if (!left && !right) inputBuffer.clearDirection();
+                if (!right) inputBuffer.clearDirection();
             }
             case RIGHT -> {
                 right = false;
-                if (!left && !right) inputBuffer.clearDirection();
+                if (!left) inputBuffer.clearDirection();
             }
             case SOFT_DROP -> softDrop = false;
 

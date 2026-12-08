@@ -53,9 +53,9 @@ public class GravityModel {
     public void update(long now, GameSession session) {
         if (fallNs <= 0L) return;
 
-        // In 20G, pieces spawn and snap directly from the bottom—no per-frame drop loop needed.
+        // In 20G, snap downward to the lowest unobstructed row (preserving overhangs & SRS kicks).
         if (is20G()) {
-            session.snapCurrentToBottomIfNeeded();
+            session.applyInstantGravityIf20G();
             return;
         }
 
@@ -82,10 +82,6 @@ public class GravityModel {
         } else {
             lastFallTime += steps * fallNs;
         }
-    }
-
-    public long getFallNs() {
-        return fallNs;
     }
 
     public double getG() {

@@ -21,31 +21,40 @@ public class ScoreManager {
         if (loadedScores != null) {
             loadedScores.forEach((mode, records) -> {
                 if (records != null) {
-                    allScores.put(mode, new ArrayList<>(records));
+                    List<ScoreRecord> copy = new ArrayList<>(records);
+                    copy.sort(comparatorFor(mode));
+                    if (copy.size() > MAX_SCORES) {
+                        copy.subList(MAX_SCORES, copy.size()).clear();
+                    }
+                    allScores.put(mode, copy);
                 }
             });
         }
     }
 
-    public void addScore(String modeStr, String playerName, long sortValue, String displayValue) {
-        addScore(modeStr, playerName, sortValue, displayValue, 0L);
-    }
-
-    public void addScore(String modeStr, String playerName, long sortValue, String displayValue, long elapsedMs) {
-        List<ScoreRecord> modeScores = allScores.computeIfAbsent(modeStr, k -> new ArrayList<>());
-        modeScores.add(new ScoreRecord(playerName, sortValue, displayValue, elapsedMs));
-
-        if ("SPRINT".equalsIgnoreCase(modeStr)) {
-            // SPRINT: sortValue is elapsed time in ms -> lower is better (Ascending)
-            modeScores.sort(Comparator.comparingLong(ScoreRecord::getSortValue));
-        } else {
-            // MARATHON, ULTRA, MASTER, OVERDRIVE: sortValue is Score, Rank, or Level -> higher is better (Descending)
-            modeScores.sort(Comparator.comparingLong(ScoreRecord::getSortValue).reversed());
+    public void addScore(String modeStr, ScoreRecord record) {
+        if (modeStr == null || record == null) {
+            return;
         }
+        List<ScoreRecord> modeScores = allScores.computeIfAbsent(modeStr, k -> new ArrayList<>());
+        modeScores.add(record);
+        modeScores.sort(comparatorFor(modeStr));
 
         if (modeScores.size() > MAX_SCORES) {
             modeScores.subList(MAX_SCORES, modeScores.size()).clear();
         }
+    }
+
+    private Comparator<ScoreRecord> comparatorFor(String modeStr) {
+        if ("SPRINT".equalsIgnoreCase(modeStr)) {
+            // SPRINT: lowest elapsedMs is best, tie-broken by highest PPS
+            return Comparator.comparingLong(ScoreRecord::elapsedMs)
+                    .thenComparing(Comparator.comparingDouble(ScoreRecord::pps).reversed());
+        }
+        // MARATHON & ULTRA: highest score is best, tie-broken by lowest elapsedMs
+        // MASTER, MASTER_11 & OVERDRIVE: highest gradeRank is best, tie-broken by lowest elapsedMs
+        return Comparator.comparingLong(ScoreRecord::sortValue).reversed()
+                .thenComparingLong(ScoreRecord::elapsedMs);
     }
 
     public List<ScoreRecord> getTopScores(String modeStr) {

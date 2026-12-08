@@ -35,15 +35,6 @@ public final class KeyConfigScreen implements Screen {
     private float resetBtnX, resetBtnY, resetBtnW, resetBtnH;
     private float backBtnX, backBtnY, backBtnW, backBtnH;
 
-    public KeyConfigScreen(ScreenRouter router) {
-        this(
-                router.getKeyBindingConfig(),
-                router.getStorageController(),
-                router.getAudioManager(),
-                router::showMenu
-        );
-    }
-
     public KeyConfigScreen(KeyBindingConfig bindingConfig,
                            StorageAdapter storageAdapter,
                            AudioManager audioManager,

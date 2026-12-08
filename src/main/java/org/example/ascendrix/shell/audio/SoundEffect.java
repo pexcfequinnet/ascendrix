@@ -43,6 +43,7 @@ public enum SoundEffect {
     COMBO_20("combo_20"),
 
     // Mode Progression & Alerts
+    LEVEL_99("level_99"),
     LEVEL_UP("level_up"),
     SECTION_CLEAR("section_clear"),
     REGRET("regret"),

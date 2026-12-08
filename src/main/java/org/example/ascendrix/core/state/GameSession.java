@@ -16,6 +16,9 @@ import org.example.ascendrix.core.piece.HoldSlot;
 import org.example.ascendrix.core.piece.TetrominoQueue;
 import org.example.ascendrix.core.piece.TetrominoType;
 
+import java.util.Objects;
+import java.util.Random;
+
 public class GameSession {
 
     public enum SoundCue {
@@ -26,7 +29,7 @@ public class GameSession {
         COMBO_6, COMBO_7, COMBO_8, COMBO_9, COMBO_10,
         COMBO_11, COMBO_12, COMBO_13, COMBO_14, COMBO_15,
         COMBO_16, COMBO_17, COMBO_18, COMBO_19, COMBO_20,
-        LEVEL_UP, SECTION_CLEAR, REGRET, GARBAGE_RISE, ROLL_START,
+        LEVEL_UP, LEVEL_99, SECTION_CLEAR, REGRET, GARBAGE_RISE, ROLL_START,
         READY, GO,
         NEXT_I, NEXT_J, NEXT_L, NEXT_O, NEXT_S, NEXT_T, NEXT_Z;
 
@@ -62,6 +65,25 @@ public class GameSession {
         }
     }
 
+    @FunctionalInterface
+    public interface PieceLockListener {
+        void onPieceLocked(int pieceIndex,
+                           long nowNs,
+                           TetrominoType type,
+                           int x,
+                           int y,
+                           int rotation,
+                           int[][] localBlocks,
+                           int linesCleared);
+    }
+
+    private PieceLockListener pieceLockListener;
+    private int lockedPieceCount = 0;
+
+    public void setPieceLockListener(PieceLockListener pieceLockListener) {
+        this.pieceLockListener = pieceLockListener;
+    }
+
     public interface AudioListener {
         void onSoundCue(SoundCue cue);
         default void onCombo(int comboCount) {}
@@ -73,7 +95,7 @@ public class GameSession {
     private static final long SOFT_DROP_SE_COOLDOWN_NS = 60_000_000L;
 
     private final Board board = new Board();
-    private final TetrominoQueue queue = new TetrominoQueue();
+    private final TetrominoQueue queue;
     private final HoldSlot holdSlot = new HoldSlot();
     private final GameTimer timer = new GameTimer();
     private final SRSSpinDetector spinDetector = new SRSSpinDetector();
@@ -110,9 +132,18 @@ public class GameSession {
     private long perfectClearDisplayTime = -1L;
 
     public GameSession(GameMode mode, ModeRuleset ruleset, InputBuffer inputBuffer) {
+        this(mode, ruleset, inputBuffer, new TetrominoQueue());
+    }
+
+    public GameSession(GameMode mode, ModeRuleset ruleset, InputBuffer inputBuffer, long rngSeed) {
+        this(mode, ruleset, inputBuffer, new TetrominoQueue(new Random(rngSeed)));
+    }
+
+    private GameSession(GameMode mode, ModeRuleset ruleset, InputBuffer inputBuffer, TetrominoQueue queue) {
         this.mode = mode;
         this.ruleset = ruleset;
         this.inputBuffer = inputBuffer;
+        this.queue = Objects.requireNonNull(queue, "queue");
     }
 
     public void setAudioListener(AudioListener audioListener) {
@@ -143,6 +174,7 @@ public class GameSession {
         lastTick = now;
         lastInputTick = now;
         lastSoftDropCueTime = -1L;
+        lockedPieceCount = 0;
         comboCount = 0;
         backToBackActive = false;
         countdown = 1;
@@ -167,11 +199,7 @@ public class GameSession {
     }
 
     public void pause() {
-        if (phase == GamePhase.COUNTDOWN || phase.isPlayable()) {
-            phaseBeforePause = phase;
-            phase = GamePhase.PAUSED;
-            timer.pause();
-        }
+        pause(currentNow());
     }
 
     public void resume(long now) {
@@ -183,6 +211,14 @@ public class GameSession {
         lastInputTick = now;
         if (phase.isPlayable()) {
             timer.resume(now);
+        }
+    }
+
+    public void pause(long now) {
+        if (phase == GamePhase.COUNTDOWN || phase.isPlayable()) {
+            phaseBeforePause = phase;
+            phase = GamePhase.PAUSED;
+            timer.pause(now);
         }
     }
 
@@ -247,7 +283,6 @@ public class GameSession {
         }
     }
 
-
     /** Single-rate fallback when driven outside the dual-rate loop. */
     public void update(long now) {
         update(now, 0, false);
@@ -260,7 +295,7 @@ public class GameSession {
 
     public void clearGame() {
         phase = GamePhase.CLEARED;
-        timer.pause();
+        timer.pause(currentNow());
     }
 
     public void topOut() {
@@ -273,7 +308,7 @@ public class GameSession {
 
     public void gameOver() {
         phase = GamePhase.GAME_OVER;
-        timer.pause();
+        timer.pause(currentNow());
     }
 
     private void applyDiscreteAction(InputAction action, long nowNs) {
@@ -325,11 +360,12 @@ public class GameSession {
         int spawnY = getSpawnYOffset(type);
         current = new ActivePiece(type, SPAWN_X, spawnY);
 
-        if (!board.canPlace(current.getBlocks(), current.getX(), current.getY())
-                || !placeFromBottomIf20G(spawnY)) {
+        if (!board.canPlace(current.getBlocks(), current.getX(), current.getY())) {
             topOut();
             return;
         }
+
+        applyInstantGravityIf20G();
 
         // Optional TGM next-piece cue for the newly revealed NEXT[0]
         emitCue(SoundCue.forNextPiece(queue.peek()));
@@ -339,7 +375,7 @@ public class GameSession {
             RotationDirection irs = inputBuffer.getHeldIRS(now);
             if (irs != null) {
                 if (ruleset.getRotationSystem().tryRotate(current, irs, board)) {
-                    snapCurrentToBottomIfNeeded();
+                    applyInstantGravityIf20G();
                     notifyMoveOrRotate(now);
                     current.onRotated();
                     emitCue(SoundCue.IRS);
@@ -390,42 +426,12 @@ public class GameSession {
             int spawnY = getSpawnYOffset(swapped);
             current = new ActivePiece(swapped, SPAWN_X, spawnY);
 
-            if (!board.canPlace(current.getBlocks(), current.getX(), current.getY())
-                    || !placeFromBottomIf20G(spawnY)) {
+            if (!board.canPlace(current.getBlocks(), current.getX(), current.getY())) {
                 topOut();
                 return;
             }
+            applyInstantGravityIf20G();
             current.markSpawnMovementComplete();
-        }
-    }
-
-    /**
-     * Places the active piece directly onto its bottom-up landing row when in 20G.
-     * Returns false if the piece cannot legally rest on the board (top-out).
-     */
-    public boolean placeFromBottomIf20G(int spawnY) {
-        if (current == null || !ruleset.getGravity().is20G()) {
-            return true;
-        }
-        int landingY = board.findBottomUpLandingY(current.getBlocks(), current.getX(), spawnY);
-        if (landingY == Integer.MIN_VALUE) {
-            return false;
-        }
-        current.setY(landingY);
-        return true;
-    }
-
-    /**
-     * Snaps the active piece immediately to the bottom-up surface of its current columns
-     * after horizontal shifts, rotations, or mid-piece 20G transitions.
-     */
-    public void snapCurrentToBottomIfNeeded() {
-        if (current == null || !ruleset.getGravity().is20G()) {
-            return;
-        }
-        int landingY = board.findBottomUpLandingY(current.getBlocks(), current.getX(), current.getY());
-        if (landingY != Integer.MIN_VALUE && landingY > current.getY()) {
-            current.setY(landingY);
         }
     }
 
@@ -439,7 +445,7 @@ public class GameSession {
         if (waitingToSpawn || waitingForClearAnim || board.isFading() || current == null) return;
         if (canMove(current.getX() + dir, current.getY())) {
             current.moveHorizontal(dir);
-            snapCurrentToBottomIfNeeded();
+            applyInstantGravityIf20G();
             notifyMoveOrRotate(now);
             emitCue(SoundCue.MOVE);
         }
@@ -480,18 +486,6 @@ public class GameSession {
         lockBlock(now, ruleset.getFadeMap());
     }
 
-    public void rotateCW() {
-        rotate(RotationDirection.CW, currentNow());
-    }
-
-    public void rotateCCW() {
-        rotate(RotationDirection.CCW, currentNow());
-    }
-
-    public void rotate180() {
-        rotate(RotationDirection.FLIP, currentNow());
-    }
-
     public void rotate(RotationDirection dir, long now) {
         rotate(dir, now, true);
     }
@@ -501,7 +495,7 @@ public class GameSession {
 
         boolean rotated = ruleset.getRotationSystem().tryRotate(current, dir, board);
         if (rotated) {
-            snapCurrentToBottomIfNeeded();
+            applyInstantGravityIf20G();
             notifyMoveOrRotate(now);
             current.onRotated();
             if (playSound) {
@@ -537,6 +531,19 @@ public class GameSession {
         );
 
         int cleared = board.clearFullLines();
+        int pieceIdx = lockedPieceCount++;
+        if (pieceLockListener != null) {
+            pieceLockListener.onPieceLocked(
+                    pieceIdx,
+                    now,
+                    current.getType(),
+                    lastLockedX,
+                    lastLockedY,
+                    current.getRotation(),
+                    lastLockedBlocks,
+                    cleared
+            );
+        }
         boolean perfectClear = ruleset.supportsPerfectClear() && cleared > 0 && board.isEmpty();
 
         emitCue(SoundCue.LOCK);
@@ -644,6 +651,19 @@ public class GameSession {
         return false;
     }
 
+    /**
+     * Instantly drops the active piece to the lowest unobstructed row directly
+     * beneath its current (x, y) position when in 20G, preserving overhangs and SRS kicks.
+     */
+    public void applyInstantGravityIf20G() {
+        if (current == null || !ruleset.getGravity().is20G()) {
+            return;
+        }
+        while (canMove(current.getX(), current.getY() + 1)) {
+            current.moveDown(false);
+        }
+    }
+
     public boolean isOnGround() {
         return current != null && !canMove(current.getX(), current.getY() + 1);
     }
@@ -679,7 +699,6 @@ public class GameSession {
         return false;
     }
 
-
     public record GameResult(String displayText, Object rawValue, long elapsedMs) {
         public GameResult(String displayText, Object rawValue) {
             this(displayText, rawValue, 0L);
@@ -689,7 +708,6 @@ public class GameSession {
             return (rawValue instanceof Number n) ? n.longValue() : 0L;
         }
     }
-
 
     /* ========================== GETTERS ========================== */
 

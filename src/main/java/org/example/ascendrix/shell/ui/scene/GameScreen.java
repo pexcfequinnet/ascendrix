@@ -3,10 +3,15 @@ package org.example.ascendrix.shell.ui.scene;
 import org.example.ascendrix.core.input.GameKey;
 import org.example.ascendrix.core.input.InputBuffer;
 import org.example.ascendrix.core.input.InputController;
+import org.example.ascendrix.core.input.KeyBindingConfig.InputAction;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
 import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.mode.ModeRuleset;
+import org.example.ascendrix.core.replay.ReplayData;
+import org.example.ascendrix.core.replay.ReplayPlayer;
+import org.example.ascendrix.core.replay.ReplayRecorder;
 import org.example.ascendrix.core.state.GamePhase;
+import org.example.ascendrix.core.state.GameResult;
 import org.example.ascendrix.core.state.GameSession;
 import org.example.ascendrix.shell.audio.AudioManager;
 import org.example.ascendrix.shell.audio.SoundEffect;
@@ -14,10 +19,20 @@ import org.example.ascendrix.shell.ui.render.GameplayRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
 
+import java.util.concurrent.ThreadLocalRandom;
+
 public final class GameScreen implements Screen {
 
-    private static final long INPUT_STEP_NS = 1_000_000L;   // 1000 Hz input / DAS / ARR / SDF
-    private static final long SIM_STEP_NS   = 16_666_667L;  // 60 Hz physics / gravity
+    private static final long INPUT_STEP_NS  = 1_000_000L;     // 1000 Hz input / DAS / ARR / SDF
+    private static final long SIM_STEP_NS    = 16_666_667L;    // 60 Hz physics / gravity (1 frame)
+    private static final long BASE_SIM_NS    = 1_000_000_000L; // Deterministic simulation epoch  // 60 Hz physics / gravity
+    private static final long SEEK_STEP_NS   = 5_000_000_000L; // 5s per LEFT/RIGHT tap
+
+    // Replay progress bar layout (virtual 1280x720 coordinates)
+    private static final float REPLAY_BAR_W = 540f;
+    private static final float REPLAY_BAR_H = 8f;
+    private static final float REPLAY_BAR_X = (Sdl3UiRenderer.VIRTUAL_WIDTH - REPLAY_BAR_W) * 0.5f;
+    private static final float REPLAY_BAR_Y = Sdl3UiRenderer.VIRTUAL_HEIGHT - 46f;
 
     private static final String[] PAUSE_ITEMS = { "CONTINUE", "RESTART", "MAIN MENU" };
 
@@ -25,10 +40,17 @@ public final class GameScreen implements Screen {
     private final InputController inputController;
     private final GameMode mode;
     private final AudioManager audioManager;
-
-    private final GameSession session;
-    private final InputBuffer inputBuffer;
     private final GameplayRenderer gameplayRenderer;
+
+    private GameSession session;
+    private InputBuffer inputBuffer;
+
+    // Replay recording (live) vs playback (replay)
+    private final ReplayRecorder replayRecorder;
+    private final ReplayPlayer replayPlayer;
+    private float playbackSpeed = 1.0f;
+    private boolean seeking = false;
+    private boolean scrubbingBar = false;
 
     private boolean paused = false;
     private boolean terminalAudioPlayed = false;
@@ -42,6 +64,7 @@ public final class GameScreen implements Screen {
     private float mouseY = -1f;
     private float pauseBtnStartX, pauseBtnStartY, pauseBtnW, pauseBtnH, pauseBtnGap;
 
+    /** Live gameplay constructor (records deterministic replay). */
     public GameScreen(ScreenRouter router,
                       InputController inputController,
                       GameplayRenderer gameplayRenderer,
@@ -53,34 +76,103 @@ public final class GameScreen implements Screen {
         this.mode = mode;
         this.audioManager = (router != null) ? router.getAudioManager() : null;
 
+        long rngSeed = ThreadLocalRandom.current().nextLong();
+        HandlingConfig activeHandling = (playerHandling != null)
+                ? playerHandling.copy()
+                : HandlingConfig.defaultConfig();
+
         this.inputBuffer = new InputBuffer();
-        ModeRuleset ruleset = mode.createRuleset(playerHandling);
-        this.session = new GameSession(mode, ruleset, this.inputBuffer);
+        ModeRuleset ruleset = mode.createRuleset(activeHandling);
+        this.session = new GameSession(mode, ruleset, this.inputBuffer, rngSeed);
+        this.replayRecorder = new ReplayRecorder(mode, rngSeed, activeHandling);
+        this.replayPlayer = null;
 
         bindSessionAudio();
     }
 
+    /** Replay playback constructor (drives GameSession deterministically from ReplayData). */
+    public GameScreen(ScreenRouter router,
+                      InputController inputController,
+                      GameplayRenderer gameplayRenderer,
+                      ReplayData replay) {
+        this.router = router;
+        this.inputController = inputController;
+        this.gameplayRenderer = gameplayRenderer;
+        this.mode = replay.getMode();
+        this.audioManager = (router != null) ? router.getAudioManager() : null;
+        this.replayRecorder = null;
+        this.replayPlayer = new ReplayPlayer(replay);
+
+        initReplaySession(replay);
+    }
+
+    private void initReplaySession(ReplayData replay) {
+        HandlingConfig replayHandling = replay.getHandling();
+        this.inputBuffer = new InputBuffer();
+        ModeRuleset ruleset = mode.createRuleset(replayHandling);
+        this.session = new GameSession(mode, ruleset, this.inputBuffer, replay.getRngSeed());
+        bindSessionAudio();
+        this.session.setPieceLockListener((idx, nowNs, type, x, y, rot, blocks, cleared) -> {
+            if (!replayPlayer.verifyPlacement(idx, type, x, y, rot)) {
+                var placements = replayPlayer.getReplay().getPlacements();
+                if (idx >= 0 && idx < placements.size()) {
+                    var exp = placements.get(idx);
+                    System.err.printf("[Replay] Desync at #%d: expected=(%s,%d,%d,r%d) actual=(%s,%d,%d,r%d)%n",
+                            idx, exp.getType(), exp.getX(), exp.getY(), exp.getRotation(), type, x, y, rot);
+                } else {
+                    System.err.printf("[Replay] Desync at #%d: actual=(%s,%d,%d,r%d)%n",
+                            idx, type, x, y, rot);
+                }
+            }
+        });
+    }
+
+    private boolean isReplayMode() {
+        return replayPlayer != null;
+    }
+
     @Override
     public void onEnter() {
+        simClockNs = BASE_SIM_NS;
         terminalAudioPlayed = false;
         paused = false;
-        simClockNs = System.nanoTime();
+        scrubbingBar = false;
+        playbackSpeed = 1.0f;
         inputAccumNs = 0L;
         simAccumNs = 0L;
-        inputController.attachSession(session, inputBuffer);
+
+        if (isReplayMode()) {
+            initReplaySession(replayPlayer.getReplay());
+            replayPlayer.begin(simClockNs);
+        } else {
+            inputController.attachSession(session, inputBuffer);
+            if (replayRecorder != null) {
+                session.setPieceLockListener(replayRecorder::recordPieceLock);
+                replayRecorder.begin(simClockNs);
+            }
+        }
         session.start(simClockNs);
     }
 
     @Override
     public void onExit() {
-        inputController.detachSession(session);
+        scrubbingBar = false;
+        if (!isReplayMode()) {
+            inputController.detachSession(session);
+        }
     }
 
     @Override
     public void onFocusLost() {
-        inputController.resetState();
-        if (!paused && session.getPhase().isPlayable()) {
-            pauseGame();
+        scrubbingBar = false;
+        if (!isReplayMode()) {
+            if (replayRecorder != null) {
+                replayRecorder.releaseAll(simClockNs);
+            }
+            inputController.resetState();
+            if (!paused && session.getPhase().isPlayable()) {
+                pauseGame();
+            }
         }
     }
 
@@ -88,41 +180,182 @@ public final class GameScreen implements Screen {
     public void update(long dtNs) {
         long clampedDt = Math.clamp(dtNs, 0L, 100_000_000L);
 
-        if (paused) {
-            return;
-        }
-
-        inputAccumNs += clampedDt;
-        simAccumNs += clampedDt;
-
-        // 1000 Hz Input / DAS / ARR / Soft-Drop step
-        while (inputAccumNs >= INPUT_STEP_NS) {
-            simClockNs += INPUT_STEP_NS;
-            session.stepInput(simClockNs, inputController.getHorizontal(), inputController.isSoftDropHeld());
-            inputAccumNs -= INPUT_STEP_NS;
-        }
-
-        // 60 Hz GameSession simulation step
-        while (simAccumNs >= SIM_STEP_NS) {
-            session.stepSimulation(simClockNs);
-            simAccumNs -= SIM_STEP_NS;
+        if (isReplayMode()) {
+            if (playbackSpeed <= 0.0f || scrubbingBar) {
+                return;
+            }
+            stepFrame((long) (clampedDt * playbackSpeed));
+        } else {
+            if (paused) {
+                return;
+            }
+            stepFrame(clampedDt);
         }
 
         syncAudioState();
     }
 
+    private void stepFrame(long deltaNs) {
+        inputAccumNs += deltaNs;
+        while (inputAccumNs >= INPUT_STEP_NS) {
+            simClockNs += INPUT_STEP_NS;
+            inputAccumNs -= INPUT_STEP_NS;
+            simAccumNs += INPUT_STEP_NS;
+
+            if (isReplayMode()) {
+                replayPlayer.feedUpTo(simClockNs, session, inputBuffer);
+                session.stepInput(
+                        simClockNs,
+                        replayPlayer.getHorizontalDir(session),
+                        replayPlayer.isSoftDropHeld(session)
+                );
+            } else {
+                session.stepInput(
+                        simClockNs,
+                        inputController.getHorizontal(),
+                        inputController.isSoftDropHeld()
+                );
+            }
+
+            if (simAccumNs >= SIM_STEP_NS) {
+                session.stepSimulation(simClockNs);
+                simAccumNs -= SIM_STEP_NS;
+            }
+        }
+    }
+    private void stepReplayFrames(int frameDelta) {
+        if (!isReplayMode() || frameDelta == 0) return;
+
+        // Freeze playback so the user can inspect frame-by-frame
+        playbackSpeed = 0.0f;
+
+        if (frameDelta > 0) {
+            if (session.getPhase().isTerminal()) return;
+            long totalNs = replayPlayer.getTotalDurationNs();
+            long targetSimNs = Math.min(BASE_SIM_NS + totalNs, simClockNs + frameDelta * SIM_STEP_NS);
+            long deltaNs = Math.max(0L, targetSimNs - simClockNs);
+            if (deltaNs > 0L) {
+                seeking = true;
+                try {
+                    stepFrame(deltaNs);
+                } finally {
+                    seeking = false;
+                }
+                syncAudioState();
+            }
+        } else {
+            long currentOffset = Math.max(0L, simClockNs - BASE_SIM_NS);
+            seekReplayTo(currentOffset + frameDelta * SIM_STEP_NS);
+        }
+    }
+    /* ========================== REPLAY SEEKING ========================== */
+
+    private void seekReplayTo(long targetOffsetNs) {
+        if (!isReplayMode()) return;
+
+        long totalNs = replayPlayer.getTotalDurationNs();
+        long clampedOffset = Math.clamp(targetOffsetNs, 0L, totalNs);
+
+        seeking = true;
+        try {
+            initReplaySession(replayPlayer.getReplay());
+            simClockNs = BASE_SIM_NS;
+            inputAccumNs = 0L;
+            simAccumNs = 0L;
+
+            replayPlayer.begin(BASE_SIM_NS);
+            session.start(BASE_SIM_NS);
+
+            long targetSimNs = BASE_SIM_NS + clampedOffset;
+            while (simClockNs < targetSimNs && !session.getPhase().isTerminal()) {
+                simClockNs += INPUT_STEP_NS;
+                simAccumNs += INPUT_STEP_NS;
+
+                replayPlayer.feedUpTo(simClockNs, session, inputBuffer);
+                session.stepInput(
+                        simClockNs,
+                        replayPlayer.getHorizontalDir(session),
+                        replayPlayer.isSoftDropHeld(session)
+                );
+
+                if (simAccumNs >= SIM_STEP_NS) {
+                    session.stepSimulation(simClockNs);
+                    simAccumNs -= SIM_STEP_NS;
+                }
+            }
+
+            if (session.getPhase().isTerminal()) {
+                terminalAudioPlayed = true;
+                if (audioManager != null) {
+                    audioManager.stopBgm();
+                }
+            } else {
+                terminalAudioPlayed = false;
+                syncAudioState();
+            }
+        } finally {
+            seeking = false;
+        }
+    }
+
+    private void seekReplayBy(long deltaNs) {
+        long currentOffset = Math.max(0L, simClockNs - BASE_SIM_NS);
+        seekReplayTo(currentOffset + deltaNs);
+    }
+
+    private void seekReplayToRatio(float ratio) {
+        long totalNs = replayPlayer.getTotalDurationNs();
+        seekReplayTo((long) (Math.clamp(ratio, 0f, 1f) * totalNs));
+    }
+
+    /* ========================== RENDERING ========================== */
+
     @Override
     public void render(Sdl3UiRenderer ui) {
         ui.fillBackdrop(0x000000FF);
 
-        // Pass simClockNs so GameTimer and HUD callout fades match the simulation clock
         if (gameplayRenderer != null) {
             gameplayRenderer.render(ui, session, simClockNs);
         }
 
-        if (paused) {
+        if (isReplayMode()) {
+            renderReplayControlsHud(ui);
+        } else if (paused) {
             renderPauseOverlay(ui);
         }
+    }
+
+    private void renderReplayControlsHud(Sdl3UiRenderer ui) {
+        final float vw = Sdl3UiRenderer.VIRTUAL_WIDTH;
+        final float vh = Sdl3UiRenderer.VIRTUAL_HEIGHT;
+
+        // Top-right Replay Badge
+        float badgeW = 240f;
+        float badgeH = 38f;
+        float badgeX = vw - badgeW - 24f;
+        float badgeY = 20f;
+        ui.fillRect(badgeX, badgeY, badgeW, badgeH, Sdl3UiRenderer.CARD_BG);
+        ui.strokeRect(badgeX, badgeY, badgeW, badgeH, 1.5f, Sdl3UiRenderer.ACCENT_CYAN);
+
+        String speedLabel = (playbackSpeed <= 0.0f)
+                ? "REPLAY  [PAUSED]"
+                : String.format("REPLAY  [%.0fx]", playbackSpeed);
+        ui.drawText(speedLabel, badgeX + badgeW * 0.5f, badgeY + 11f, 15f,
+                Sdl3UiRenderer.ACCENT_CYAN, Align.CENTER);
+
+        // Bottom Progress Bar & Playhead Thumb
+        float progress = replayPlayer.getProgressRatio(simClockNs);
+
+        ui.fillRect(REPLAY_BAR_X, REPLAY_BAR_Y, REPLAY_BAR_W, REPLAY_BAR_H, Sdl3UiRenderer.CARD_ELEVATED);
+        ui.fillRect(REPLAY_BAR_X, REPLAY_BAR_Y, REPLAY_BAR_W * progress, REPLAY_BAR_H, Sdl3UiRenderer.ACCENT_CYAN);
+        ui.strokeRect(REPLAY_BAR_X, REPLAY_BAR_Y, REPLAY_BAR_W, REPLAY_BAR_H, 1.0f, Sdl3UiRenderer.BORDER_SUBTLE);
+
+        float thumbX = REPLAY_BAR_X + REPLAY_BAR_W * progress - 4f;
+        ui.fillRect(thumbX, REPLAY_BAR_Y - 4f, 8f, REPLAY_BAR_H + 8f, Sdl3UiRenderer.TEXT_PRIMARY);
+        String hint = session.getPhase().isTerminal()
+                ? "REPLAY FINISHED  -  [LEFT/RIGHT] FRAME   [0] RESTART   [ENTER/ESC] EXIT"
+                : "[SPACE] PAUSE   [LEFT/RIGHT] -/+1 FRAME   [1/2/4] SPEED   [ESC] EXIT";
+        ui.drawText(hint, vw * 0.5f, vh - 28f, 13f, Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
     }
 
     /* ========================== INPUT & HOTKEYS ========================== */
@@ -130,6 +363,11 @@ public final class GameScreen implements Screen {
     @Override
     public void onKeyDown(GameKey key, boolean isRepeat) {
         GamePhase phase = session.getPhase();
+
+        if (isReplayMode()) {
+            handleReplayKeyDown(key, phase);
+            return;
+        }
 
         if (key == GameKey.ESCAPE) {
             if (paused) {
@@ -150,12 +388,54 @@ public final class GameScreen implements Screen {
             return;
         }
 
-        inputController.onKeyDown(key, isRepeat, simClockNs);
+        long eventTs = simClockNs + INPUT_STEP_NS;
+        if (!isRepeat && replayRecorder != null && router != null && router.getKeyBindingConfig() != null) {
+            InputAction action = router.getKeyBindingConfig().getActionForKey(key);
+            if (action != null) {
+                replayRecorder.recordActionDown(eventTs, action);
+            }
+        }
+        inputController.onKeyDown(key, isRepeat, eventTs);
     }
 
     @Override
     public void onKeyUp(GameKey key) {
+        if (isReplayMode()) {
+            return;
+        }
+
+        long eventTs = simClockNs + INPUT_STEP_NS;
+        if (replayRecorder != null && router != null && router.getKeyBindingConfig() != null) {
+            InputAction action = router.getKeyBindingConfig().getActionForKey(key);
+            if (action != null) {
+                replayRecorder.recordActionUp(eventTs, action);
+            }
+        }
         inputController.onKeyUp(key);
+    }
+
+    private void handleReplayKeyDown(GameKey key, GamePhase phase) {
+        if (key == null) return;
+        switch (key) {
+            case SPACE -> playbackSpeed = (playbackSpeed <= 0.0f) ? 1.0f : 0.0f;
+            case LEFT, A -> stepReplayFrames(-1);
+            case RIGHT, D -> stepReplayFrames(1);
+            case DIGIT0 -> seekReplayToRatio(0.0f);
+            case DIGIT1 -> playbackSpeed = 1.0f;
+            case DIGIT2 -> playbackSpeed = 2.0f;
+            case DIGIT4 -> playbackSpeed = 4.0f;
+            case ENTER -> {
+                if (phase.isTerminal() && router != null) {
+                    router.showReplay();
+                }
+            }
+            case ESCAPE -> {
+                if (router != null) {
+                    router.showReplay();
+                }
+            }
+            default -> {}
+        }
     }
 
     private void handlePauseKey(GameKey key) {
@@ -177,6 +457,14 @@ public final class GameScreen implements Screen {
     public void onMouseMove(float vx, float vy) {
         this.mouseX = vx;
         this.mouseY = vy;
+
+        if (isReplayMode()) {
+            if (scrubbingBar) {
+                seekReplayToRatio((vx - REPLAY_BAR_X) / REPLAY_BAR_W);
+            }
+            return;
+        }
+
         if (!paused) return;
 
         for (int i = 0; i < PAUSE_ITEMS.length; i++) {
@@ -190,6 +478,15 @@ public final class GameScreen implements Screen {
 
     @Override
     public void onMouseDown(float vx, float vy, int button) {
+        if (isReplayMode()) {
+            if (button == 1 && Sdl3UiRenderer.hitTest(
+                    vx, vy, REPLAY_BAR_X - 8f, REPLAY_BAR_Y - 12f, REPLAY_BAR_W + 16f, REPLAY_BAR_H + 24f)) {
+                scrubbingBar = true;
+                seekReplayToRatio((vx - REPLAY_BAR_X) / REPLAY_BAR_W);
+            }
+            return;
+        }
+
         if (!paused || button != 1) return;
 
         for (int i = 0; i < PAUSE_ITEMS.length; i++) {
@@ -198,6 +495,13 @@ public final class GameScreen implements Screen {
                 executePauseSelection(i);
                 return;
             }
+        }
+    }
+
+    @Override
+    public void onMouseUp(float vx, float vy, int button) {
+        if (button == 1) {
+            scrubbingBar = false;
         }
     }
 
@@ -219,7 +523,7 @@ public final class GameScreen implements Screen {
         this.session.setAudioListener(new GameSession.AudioListener() {
             @Override
             public void onSoundCue(GameSession.SoundCue cue) {
-                if (cue == null || cue.name().startsWith("COMBO_")) return;
+                if (seeking || cue == null || cue.name().startsWith("COMBO_")) return;
                 try {
                     audioManager.playSe(SoundEffect.valueOf(cue.name()));
                 } catch (IllegalArgumentException ex) {
@@ -229,6 +533,7 @@ public final class GameScreen implements Screen {
 
             @Override
             public void onCombo(int comboCount) {
+                if (seeking) return;
                 audioManager.playCombo(comboCount);
             }
         });
@@ -269,8 +574,11 @@ public final class GameScreen implements Screen {
     private void pauseGame() {
         paused = true;
         pauseSelection = 0;
+        if (replayRecorder != null) {
+            replayRecorder.releaseAll(simClockNs);
+        }
         inputController.resetState();
-        session.pause();
+        session.pause(simClockNs);
         if (audioManager != null) {
             audioManager.pauseBgm();
         }
@@ -278,7 +586,6 @@ public final class GameScreen implements Screen {
 
     private void resumeGame() {
         paused = false;
-        simClockNs = System.nanoTime();
         inputAccumNs = 0L;
         simAccumNs = 0L;
         session.resume(simClockNs);
@@ -302,10 +609,26 @@ public final class GameScreen implements Screen {
     }
 
     private void finishAndGoToEndScreen() {
-        inputController.resetState();
-        if (router != null) {
-            router.showGameEnd(mode, session);
+        if (replayRecorder != null) {
+            replayRecorder.releaseAll(simClockNs);
         }
+        inputController.resetState();
+        if (router == null) return;
+
+        ReplayData completedReplay = null;
+        if (replayRecorder != null) {
+            GameResult result = session.getRuleset().getResult();
+            long elapsedMs = (result.elapsedMs() > 0L)
+                    ? result.elapsedMs()
+                    : session.getTimer().getElapsedMs(simClockNs);
+            completedReplay = replayRecorder.buildReplay(
+                    "PLAYER",
+                    System.currentTimeMillis(),
+                    result.displayText(),
+                    elapsedMs
+            );
+        }
+        router.showGameEnd(mode, session, completedReplay);
     }
 
     private void playUiClick() {

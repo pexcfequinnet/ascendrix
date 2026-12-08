@@ -169,13 +169,12 @@ public class MarathonRuleset extends BaseModeRuleset {
     }
 
     /* ========================== LIFECYCLE HOOKS ========================== */
-
+    
     @Override
     public void update(long now, GameSession session) {
         this.lastNowNs = now;
         syncHUD(session.getTimer().getElapsedMs(now));
     }
-
 
     @Override
     public void setPerfectClearFlag(boolean perfectClear) {
