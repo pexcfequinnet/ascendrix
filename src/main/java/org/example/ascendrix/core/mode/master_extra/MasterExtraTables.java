@@ -4,7 +4,7 @@ import org.example.ascendrix.core.mechanics.ARETimer;
 import org.example.ascendrix.core.mechanics.GarbageSpawner;
 import org.example.ascendrix.core.mechanics.GravityModel;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
-
+import org.example.ascendrix.core.mechanics.LockDelay;
 public final class MasterExtraTables {
 
     public static final int SECTION_COUNT = 15;
@@ -34,22 +34,22 @@ public final class MasterExtraTables {
     /* ========================== 15-SECTION + ROLL ARE TABLE ========================== */
 
     private static final AREEntry[] ARE_TABLE = {
-            new AREEntry(0,  framesToNs(16.0), framesToNs(12.0), framesToNs(14.0)), // 000-099
-            new AREEntry(1,  framesToNs(15.5), framesToNs(11.0), framesToNs(13.0)), // 100-199
-            new AREEntry(2,  framesToNs(15.0), framesToNs(10.0), framesToNs(12.0)), // 200-299
-            new AREEntry(3,  framesToNs(14.0), framesToNs(9.0),  framesToNs(11.0)), // 300-399
-            new AREEntry(4,  framesToNs(13.0), framesToNs(7.5),  framesToNs(9.5)),  // 400-499
-            new AREEntry(5,  framesToNs(12.0), framesToNs(6.5),  framesToNs(8.5)),  // 500-599
-            new AREEntry(6,  framesToNs(11.0), framesToNs(5.5),  framesToNs(7.0)),  // 600-699
-            new AREEntry(7,  framesToNs(10.0), framesToNs(4.5),  framesToNs(6.0)),  // 700-799
-            new AREEntry(8,  framesToNs(9.5),  framesToNs(4.2),  framesToNs(5.5)),  // 800-899
-            new AREEntry(9,  framesToNs(9.0),  framesToNs(4.0),  framesToNs(5.0)),  // 900-999
-            new AREEntry(10, framesToNs(8.0),  framesToNs(3.5),  framesToNs(4.5)),  // 1000-1099
-            new AREEntry(11, framesToNs(7.0),  framesToNs(3.0),  framesToNs(4.0)),  // 1100-1199
-            new AREEntry(12, framesToNs(6.5),  framesToNs(2.5),  framesToNs(3.5)),  // 1200-1299
-            new AREEntry(13, framesToNs(6.0),  framesToNs(2.2),  framesToNs(3.0)),  // 1300-1399
-            new AREEntry(14, framesToNs(6.0),  framesToNs(2.0),  framesToNs(2.5)),  // 1400-1499
-            new AREEntry(15, framesToNs(6.0),  framesToNs(1.5),  framesToNs(2.0))   // 1500 Roll
+            new AREEntry(0,  framesToNs(9.5), framesToNs(5.0), framesToNs(5.25)),    // 000-099
+            new AREEntry(1,  framesToNs(9.5), framesToNs(5.0), framesToNs(5.25)), // 100-199
+            new AREEntry(2,  framesToNs(9.5), framesToNs(5.0), framesToNs(5.25)), // 200-299
+            new AREEntry(3,  framesToNs(9.5), framesToNs(5.0), framesToNs(5.25)), // 300-399
+            new AREEntry(4,  framesToNs(9.5), framesToNs(5.0), framesToNs(5.25)), // 400-499
+            new AREEntry(5,  framesToNs(9.5), framesToNs(5.0), framesToNs(3.5)),  // 500-599
+            new AREEntry(6,  framesToNs(9.5), framesToNs(5.0), framesToNs(2.25)), // 600-699
+            new AREEntry(7,  framesToNs(6.5), framesToNs(5.0), framesToNs(1.75)), // 700-799
+            new AREEntry(8,  framesToNs(5.0), framesToNs(3.0), framesToNs(1.0)),  // 800-899
+            new AREEntry(9,  framesToNs(5.0), framesToNs(3.0), framesToNs(1.0)),  // 900-999
+            new AREEntry(10, framesToNs(3.0), framesToNs(3.0), framesToNs(1.0)),  // 1000-1099
+            new AREEntry(11, framesToNs(2.5), framesToNs(2.5), framesToNs(1.0)),  // 1100-1199
+            new AREEntry(12, framesToNs(2.5), framesToNs(2.5), framesToNs(1.0)),  // 1200-1299
+            new AREEntry(13, framesToNs(2.5), framesToNs(2.5), framesToNs(1.0)),  // 1300-1399
+            new AREEntry(14, framesToNs(2.5), framesToNs(2.5), framesToNs(1.0)),  // 1400-1499
+            new AREEntry(15, framesToNs(1.5), framesToNs(1.5), framesToNs(0.5))   // 1500+ (Roll)
     };
 
     public static void applySectionARE(ARETimer are, int sectionIdx) {
@@ -63,22 +63,22 @@ public final class MasterExtraTables {
     /* ========================== 15-SECTION + ROLL HANDLING TABLE ========================== */
 
     private static final HandlingEntry[] HANDLING_TABLE = {
-            new HandlingEntry(0,  framesToNs(10.0), framesToNs(1.00)), // 000-099
-            new HandlingEntry(1,  framesToNs(9.5),  framesToNs(0.90)), // 100-199
-            new HandlingEntry(2,  framesToNs(9.0),  framesToNs(0.85)), // 200-299
-            new HandlingEntry(3,  framesToNs(8.5),  framesToNs(0.75)), // 300-399
-            new HandlingEntry(4,  framesToNs(8.0),  framesToNs(0.65)), // 400-499
-            new HandlingEntry(5,  framesToNs(7.2),  framesToNs(0.55)), // 500-599
-            new HandlingEntry(6,  framesToNs(6.5),  framesToNs(0.50)), // 600-699
-            new HandlingEntry(7,  framesToNs(6.0),  framesToNs(0.50)), // 700-799
-            new HandlingEntry(8,  framesToNs(5.8),  framesToNs(0.45)), // 800-899
-            new HandlingEntry(9,  framesToNs(5.6),  framesToNs(0.40)), // 900-999
-            new HandlingEntry(10, framesToNs(5.5),  framesToNs(0.35)), // 1000-1099
-            new HandlingEntry(11, framesToNs(5.2),  framesToNs(0.30)), // 1100-1199
-            new HandlingEntry(12, framesToNs(5.0),  framesToNs(0.25)), // 1200-1299
-            new HandlingEntry(13, framesToNs(4.8),  framesToNs(0.25)), // 1300-1399
-            new HandlingEntry(14, framesToNs(4.6),  framesToNs(0.25)), // 1400-1499
-            new HandlingEntry(15, framesToNs(4.5),  framesToNs(0.25))  // 1500 Roll
+            new HandlingEntry(0,  framesToNs(8.0), framesToNs(1.00)), // 000-099
+            new HandlingEntry(1,  framesToNs(8.0), framesToNs(0.90)), // 100-199
+            new HandlingEntry(2,  framesToNs(8.0), framesToNs(0.85)), // 200-299
+            new HandlingEntry(3,  framesToNs(8.0), framesToNs(0.75)), // 300-399
+            new HandlingEntry(4,  framesToNs(8.0), framesToNs(0.65)), // 400-499
+            new HandlingEntry(5,  framesToNs(5.0), framesToNs(0.55)), // 500-599
+            new HandlingEntry(6,  framesToNs(5.0), framesToNs(0.50)), // 600-699
+            new HandlingEntry(7,  framesToNs(5.0), framesToNs(0.50)), // 700-799
+            new HandlingEntry(8,  framesToNs(5.0), framesToNs(0.45)), // 800-899
+            new HandlingEntry(9,  framesToNs(5.0), framesToNs(0.40)), // 900-999
+            new HandlingEntry(10, framesToNs(5.0), framesToNs(0.35)), // 1000-1099
+            new HandlingEntry(11, framesToNs(4.0), framesToNs(0.30)), // 1100-1199
+            new HandlingEntry(12, framesToNs(4.0), framesToNs(0.25)), // 1200-1299
+            new HandlingEntry(13, framesToNs(4.0), framesToNs(0.25)), // 1300-1399
+            new HandlingEntry(14, framesToNs(4.0), framesToNs(0.25)), // 1400-1499
+            new HandlingEntry(15, framesToNs(4.0), framesToNs(0.25))  // 1500+ (Roll)
     };
 
     public static void applySectionHandling(HandlingConfig config, int sectionIdx) {
@@ -89,29 +89,40 @@ public final class MasterExtraTables {
     }
 
     /* ========================== GRAVITY, LOCK, REGRET & GARBAGE ========================== */
+    public static int getSectionLockResetLimit(int sectionIdx) {
+        if (sectionIdx >= 12) return 7;  // 1200-1500+
+        if (sectionIdx >= 7)  return 9;  // 700-1199
+        if (sectionIdx >= 4)  return 11; // 400-699 (use >= 5 if 0-499 should be 15)
+        return 15;                       // 0-399
+    }
 
+    public static void applySectionLockDelay(LockDelay lockDelay, int sectionIdx) {
+        if (lockDelay == null) return;
+        lockDelay.setLockNs(getSectionLockDelay(sectionIdx));
+        lockDelay.setLockResetLimit(getSectionLockResetLimit(sectionIdx));
+    }
     public static void applyGravity(GravityModel gravity, int level) {
         if (gravity == null) return;
         gravity.setG(20.0);
     }
 
     private static final long[] SECTION_LOCK_DELAY = {
-            650_000_000L, // 0
-            620_000_000L, // 1
-            590_000_000L, // 2
-            550_000_000L, // 3
-            500_000_000L, // 4
-            450_000_000L, // 5
-            415_000_000L, // 6
-            380_000_000L, // 7
-            350_000_000L, // 8
-            325_000_000L, // 9
-            300_000_000L, // 10
-            280_000_000L, // 11
-            265_000_000L, // 12
-            250_000_000L, // 13
-            235_000_000L, // 14
-            200_000_000L  // 15 (Roll)
+            400_000_000L, // 0
+            400_000_000L, // 1
+            375_000_000L, // 2
+            375_000_000L, // 3
+            350_000_000L, // 4
+            350_000_000L, // 5
+            300_000_000L, // 6
+            250_000_000L, // 7
+            250_000_000L, // 8
+            250_000_000L, // 9
+            200_000_000L, // 10
+            200_000_000L, // 11
+            175_000_000L, // 12
+            175_000_000L, // 13
+            175_000_000L, // 14
+            150_000_000L  // 15 (Roll)
     };
 
     public static long getSectionLockDelay(int sectionIdx) {
@@ -134,10 +145,13 @@ public final class MasterExtraTables {
     }
 
     public static long getGarbageInterval(int level) {
-        // Rising garbage active during 700-999 per MasterExtraRuleset UML
-        if (level >= 700 && level < 1000) {
-            return secondsToNs(4.0);
-        }
+        // Rising garbage active during 500-999
+        if (level >= 1000) return GarbageSpawner.PAUSED;
+        if (level >= 900)  return secondsToNs(2);
+        if (level >= 800)  return secondsToNs(2.5);
+        if (level >= 700)  return secondsToNs(3);
+        if (level >= 600)  return secondsToNs(4.5);
+        if (level >= 500)  return secondsToNs(5);
         return GarbageSpawner.PAUSED;
     }
 }

@@ -109,6 +109,7 @@ public class InputController {
                 if (!rotateCCW) {
                     rotateCCW = true;
                     lastRotationHeld = RotationDirection.CCW;
+                    inputBuffer.setHeldRotation(getHeldIRS(), timestampNs);
                     inputBuffer.enqueueAction(InputAction.ROTATE_CCW, timestampNs);
                 }
             }
@@ -116,6 +117,7 @@ public class InputController {
                 if (!rotateCW) {
                     rotateCW = true;
                     lastRotationHeld = RotationDirection.CW;
+                    inputBuffer.setHeldRotation(getHeldIRS(), timestampNs);
                     inputBuffer.enqueueAction(InputAction.ROTATE_CW, timestampNs);
                 }
             }
@@ -123,6 +125,7 @@ public class InputController {
                 if (!rotate180) {
                     rotate180 = true;
                     lastRotationHeld = RotationDirection.FLIP;
+                    inputBuffer.setHeldRotation(getHeldIRS(), timestampNs);
                     inputBuffer.enqueueAction(InputAction.ROTATE_180, timestampNs);
                 }
             }
@@ -146,14 +149,8 @@ public class InputController {
         if (action == null || inputBuffer == null) return;
 
         switch (action) {
-            case LEFT -> {
-                left = false;
-                if (!right) inputBuffer.clearDirection();
-            }
-            case RIGHT -> {
-                right = false;
-                if (!left) inputBuffer.clearDirection();
-            }
+            case LEFT -> left = false;
+            case RIGHT -> right = false;
             case SOFT_DROP -> softDrop = false;
 
             case ROTATE_CCW -> {
@@ -186,6 +183,8 @@ public class InputController {
             case F3 -> session.getRuleset().debugSetLevel(899);
             case F4 -> session.getRuleset().debugSetLevel(995);
             case F5 -> session.getRuleset().debugSetLevel(1495);
+            case F6 -> session.getRuleset().debugSetLevel(1980);
+            case F7 -> session.getRuleset().debugSetLevel(2495);
             default -> {}
         }
     }

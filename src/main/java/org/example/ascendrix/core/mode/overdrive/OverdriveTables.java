@@ -4,11 +4,10 @@ import org.example.ascendrix.core.mechanics.ARETimer;
 import org.example.ascendrix.core.mechanics.GarbageSpawner;
 import org.example.ascendrix.core.mechanics.GravityModel;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
-
+import org.example.ascendrix.core.mechanics.LockDelay;
 public final class OverdriveTables {
 
     public static final int SECTION_COUNT = 25;
-    public static final long NO_REGRET_LIMIT = -1L;
 
     public record AREEntry(int sectionIndex, long spawnNs, long lineClearNs, long clearAnimNs) {}
     public record HandlingEntry(int sectionIndex, long dasNs, long arrNs) {}
@@ -110,6 +109,21 @@ public final class OverdriveTables {
     }
 
     /* ========================== GRAVITY, LOCK & REGRET ========================== */
+    public static int getSectionLockResetLimit(int sectionIdx) {
+        if (sectionIdx >= 25) return 6;  // 2500+ (Roll)
+        if (sectionIdx >= 20) return 7;  // 2000-2499
+        if (sectionIdx >= 15) return 8;  // 1500-1999
+        if (sectionIdx >= 12) return 9;  // 1200-1499
+        if (sectionIdx >= 7)  return 10;  // 700-1199
+        if (sectionIdx >= 4)  return 12; // 400-699
+        return 15;                       // 0-399
+    }
+
+    public static void applySectionLockDelay(LockDelay lockDelay, int sectionIdx) {
+        if (lockDelay == null) return;
+        lockDelay.setLockNs(getSectionLockDelay(sectionIdx));
+        lockDelay.setLockResetLimit(getSectionLockResetLimit(sectionIdx));
+    }
 
     public static void applyGravity(GravityModel gravity, int level) {
         if (gravity == null) return;
@@ -137,32 +151,23 @@ public final class OverdriveTables {
             23, 22, 22, 21, 20  // 20-24 (2000-2499)
     };
 
-    public static long getRegretLimit(int sectionStart) {
-        int idx = sectionStart / 100;
-        if (idx < 0 || idx >= SECTION_REGRET_SECONDS.length) {
-            return NO_REGRET_LIMIT;
-        }
-        return secondsToNs(SECTION_REGRET_SECONDS[idx]);
-    }
 
     /* ========================== GARBAGE & FADE PHASES ========================== */
 
     public static long getGarbageInterval(int level) {
         // Lv 2500 Roll: Invisible + rising garbage survival
-        if (level >= 2500) return secondsToNs(1.5);
-        // Lv 2000-2499: Fading + Monochrome phase (garbage paused)
+        if (level >= 2500) return secondsToNs(0.75);
         if (level >= 2000) return GarbageSpawner.PAUSED;
         // Lv 1500-1999: Fast rising garbage
-        if (level >= 1800) return secondsToNs(1.8);
-        if (level >= 1600) return secondsToNs(2.1);
-        if (level >= 1500) return secondsToNs(2.5);
+        if (level >= 1800) return secondsToNs(1);
+        if (level >= 1600) return secondsToNs(1.5);
+        if (level >= 1500) return secondsToNs(2);
         // Lv 1000-1499: Monochrome phase (garbage paused)
         if (level >= 1000) return GarbageSpawner.PAUSED;
-        // Lv 500-999: Slow rising garbage
-        if (level >= 900)  return secondsToNs(3.0);
-        if (level >= 700)  return secondsToNs(3.5);
-        if (level >= 600)  return secondsToNs(4.2);
-        if (level >= 500)  return secondsToNs(5.0);
+        if (level >= 900)  return secondsToNs(2.5);
+        if (level >= 700)  return secondsToNs(3.0);
+        if (level >= 600)  return secondsToNs(3.5);
+        if (level >= 500)  return secondsToNs(4);
         // Lv 0-499: Speed test only
         return GarbageSpawner.PAUSED;
     }

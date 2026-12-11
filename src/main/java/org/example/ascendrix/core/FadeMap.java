@@ -39,6 +39,16 @@ public class FadeMap {
         setFadingTimingNs(fadingDelayNs, fadingDurationNs);
     }
 
+    public void activateInvisible(long now) {
+        this.phase = RollPhase.INVISIBLE;
+        this.fadingBoard = false;
+        this.boardFadeCompleteTime = now;
+        this.currentFrameTime = now;
+    }
+
+    public void updateFrameTime(long now) {
+        this.currentFrameTime = now;
+    }
     public void setFadeTiming(long fadingDelayNs, long fadingDurationNs) {
         setFadingTimingNs(fadingDelayNs, fadingDurationNs);
     }
@@ -50,11 +60,6 @@ public class FadeMap {
 
     /* ========================== BOARD WIPE FADE ========================== */
 
-//    public void triggerBoardFade(int totalRows, RollPhase currentPhase) {
-//        triggerBoardFade(totalRows, currentPhase,
-//                (currentFrameTime != -1L) ? currentFrameTime : System.nanoTime());
-//    }
-
     public void triggerBoardFade(int totalRows, RollPhase currentPhase, long now) {
         this.phase = (currentPhase != null) ? currentPhase : RollPhase.NORMAL;
         this.fadingBoard = true;
@@ -64,6 +69,8 @@ public class FadeMap {
         this.customFadingDurationNs = FADING_DURATION_NS;
         clearSpawnTimes();
     }
+
+
 
     public void updateBoardFade(long now, TetrominoType[][] board) {
         this.currentFrameTime = now;
@@ -173,6 +180,6 @@ public class FadeMap {
     }
 
     public RollPhase getRollPhase() {
-        return null;
+        return phase;
     }
 }

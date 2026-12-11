@@ -24,8 +24,6 @@ public class MasterRuleset extends BaseModeRuleset {
 
     public static final int MAX_LEVEL = 999;
     private static final int LOCK_RESET_LIMIT = 15;
-    private static final int MILESTONE_SPEED_LEVEL = 4;
-    private static final int MILESTONE_LEVEL_CAP = 300;
     private static final long ROLL_DURATION_NS = 60_000_000_000L;
     private static final long BANNER_DISPLAY_DURATION_NS = 3_000_000_000L;
     private static final long BANNER_FADE_WINDOW_NS = 500_000_000L;
@@ -37,7 +35,7 @@ public class MasterRuleset extends BaseModeRuleset {
     private final FadeMap fadeMap = new FadeMap();
 
     private int speedLevel = 1;
-    private int speedStage = 1;
+    private int coolOffset = 0;
     private int level = 0;
     private int lastSection = 0;
     private int sectionStartLevel = 0;
@@ -54,8 +52,10 @@ public class MasterRuleset extends BaseModeRuleset {
     private RollPhase masterRollPhase = RollPhase.NORMAL;
     private long rollStartTime = -1L;
     private boolean rollTriggered = false;
-    private long lastNowNs = 0L;
-
+    private boolean rollBoardAnimComplete = false;
+    private long lastNowNs = 1_000_000_000L;
+    private int lastCueSection = -1; // tracks which section (0..9) already fired its x99 cue
+    private int completedSections = 0; // increments on every 100-level section clear (1..9)
     private MasterRuleset(HandlingConfig handlingConfig,
                           MovementProcessor handling,
                           GravityModel gravity,
@@ -77,7 +77,7 @@ public class MasterRuleset extends BaseModeRuleset {
         );
         GravityModel gravity = new GravityModel(1.0 / 60.0);
         LockDelayTimer lockDelay = new LockDelayTimer(
-                MasterTables.getLockDelay(1, 1),
+                MasterTables.getLockDelay(1),
                 LOCK_RESET_LIMIT
         );
 
@@ -96,6 +96,13 @@ public class MasterRuleset extends BaseModeRuleset {
     @Override
     public void update(long now, GameSession session) {
         this.lastNowNs = now;
+
+        if (rollTriggered && !rollBoardAnimComplete && !fadeMap.isFadingBoard()) {
+            rollBoardAnimComplete = true;
+            rollStartTime = now;
+            session.emitSoundCue(GameSession.SoundCue.ROLL_START);
+        }
+
         checkRollTimeout(now, session);
 
         long elapsedMs = session.getTimer().getElapsedMs(now);
@@ -105,18 +112,18 @@ public class MasterRuleset extends BaseModeRuleset {
     @Override
     public void onPieceSpawned(GameSession session) {
         long eventNow = currentNow();
+        int prevLevel = level;
         int sectionCap = (level >= 900) ? 98 : 99;
         if (level < MAX_LEVEL && level % 100 != sectionCap) {
             level++;
         }
 
         double elapsedSeconds = session.getTimer().getElapsedSeconds(eventNow);
-        checkSectionTransition(elapsedSeconds, eventNow);
-        MasterTables.applyGravity(gravity, speedLevel, level - sectionStartLevel, speedStage);
-        lockDelay.setLockNs(MasterTables.getLockDelay(speedLevel, speedStage));
+        checkSectionTransition(prevLevel, elapsedSeconds, eventNow, session);
+        MasterTables.applyGravity(gravity, speedLevel, level - sectionStartLevel);
+        lockDelay.setLockNs(MasterTables.getLockDelay(speedLevel));
         lockDelay.setLockResetLimit(LOCK_RESET_LIMIT);
     }
-
     @Override
     public void onPiecePlaced(GameSession session) {
         long eventNow = currentNow();
@@ -130,8 +137,8 @@ public class MasterRuleset extends BaseModeRuleset {
         }
 
         double elapsedSeconds = session.getTimer().getElapsedSeconds(eventNow);
-        checkSectionTransition(elapsedSeconds, eventNow);
-        lockDelay.setLockNs(MasterTables.getLockDelay(speedLevel, speedStage));
+        checkSectionTransition(level, elapsedSeconds, eventNow, session);
+        lockDelay.setLockNs(MasterTables.getLockDelay(speedLevel));
         lockDelay.setLockResetLimit(LOCK_RESET_LIMIT);
 
         int pos;
@@ -139,7 +146,7 @@ public class MasterRuleset extends BaseModeRuleset {
         else if (gravityAtCeiling) pos = 0;
         else                       pos = Math.clamp(level - sectionStartLevel, 0, 99);
 
-        MasterTables.applyGravity(gravity, speedLevel, pos, speedStage);
+        MasterTables.applyGravity(gravity, speedLevel, pos);
     }
 
     @Override
@@ -151,6 +158,7 @@ public class MasterRuleset extends BaseModeRuleset {
         long eventNow = currentNow();
         hudState.recordClear(spin, lines, eventNow);
 
+        int prevLevel = level;
         switch (lines) {
             case 1 -> level = Math.min(level + 1, MAX_LEVEL);
             case 2 -> level = Math.min(level + 2, MAX_LEVEL);
@@ -160,7 +168,7 @@ public class MasterRuleset extends BaseModeRuleset {
         }
 
         double elapsedSeconds = session.getTimer().getElapsedSeconds(eventNow);
-        checkSectionTransition(elapsedSeconds, eventNow);
+        checkSectionTransition(prevLevel, elapsedSeconds, eventNow, session);
 
         if (lines <= 0) {
             gradeTracker.resetCombo();
@@ -179,10 +187,24 @@ public class MasterRuleset extends BaseModeRuleset {
 
     /* ========================== SECTIONS & SPEED LEVELS ========================== */
 
-    private void checkSectionTransition(double elapsedSeconds, long now) {
+
+    private int computeEffectiveSpeedLevel() {
+        int base = MasterTables.getBaseSpeedLevel(level);
+        return Math.clamp(base + coolOffset, base, MasterTables.MAX_SPEED_LEVEL);
+    }
+
+    private void checkSectionTransition(int prevLevel, double elapsedSeconds, long now, GameSession session) {
+        int prevSection = prevLevel / 100;
         int currentSection = level / 100;
 
-        // Evaluate COOL / REGRET at x80 mark once per section
+        // 1. x99 warning cue (fires at 99, 199, ..., 899, and 998 before 999)
+        int stopLevel = (prevSection == 9) ? 998 : (prevSection * 100 + 99);
+        if (level >= stopLevel && lastCueSection < prevSection) {
+            lastCueSection = prevSection;
+            session.emitSoundCue(GameSession.SoundCue.LEVEL_99);
+        }
+
+        // 2. Evaluate COOL / REGRET at x80 mark once per section
         if (level % 100 >= 80 && lastEvaluatedSection < currentSection) {
             lastEvaluatedSection = currentSection;
             MasterSectionTracker.SectionResult result =
@@ -193,13 +215,11 @@ public class MasterRuleset extends BaseModeRuleset {
                 gravityAtFloor = false;
                 gravityAtCeiling = true;
 
-                int boosted = Math.min(MasterTables.MAX_SPEED_LEVEL, speedLevel + 1);
-                if (boosted >= MILESTONE_SPEED_LEVEL && level < MILESTONE_LEVEL_CAP) {
-                    speedStage = 2;
-                }
-                if (boosted != speedLevel) {
-                    speedLevel = boosted;
-                    applySpeedLevelPhysics(level - sectionStartLevel);
+                coolOffset++;
+                int updated = computeEffectiveSpeedLevel();
+                if (updated != speedLevel) {
+                    speedLevel = updated;
+                    applySpeedLevelPhysics(0);
                 }
             } else if (result == MasterSectionTracker.SectionResult.REGRET) {
                 regretDisplayTime = now;
@@ -207,37 +227,38 @@ public class MasterRuleset extends BaseModeRuleset {
                 gravityAtFloor = true;
                 gravityAtCeiling = false;
 
-                int demoted = Math.max(1, speedLevel - 1);
-                if (demoted != speedLevel) {
-                    speedLevel = demoted;
+                coolOffset = Math.max(0, coolOffset - 1);
+                int updated = computeEffectiveSpeedLevel();
+                if (updated != speedLevel) {
+                    speedLevel = updated;
                     applySpeedLevelPhysics(100);
                 }
             }
         }
 
-        // Section boundary transition (000 -> 100 -> ... -> 900)
+        // 3. Section boundary transition (000 -> 100 -> ... -> 900)
         if (currentSection > lastSection) {
             lastSection = currentSection;
+            completedSections++;
             sectionStartLevel = currentSection * 100;
             gravityAtFloor = false;
             gravityAtCeiling = false;
 
-            int baseSpeedLevel = MasterTables.getBaseSpeedLevel(level);
-            if (baseSpeedLevel > speedLevel) {
-                speedLevel = baseSpeedLevel;
-            }
+            speedLevel = computeEffectiveSpeedLevel();
             applySpeedLevelPhysics(level - sectionStartLevel);
+
+            session.emitSoundCue(GameSession.SoundCue.SECTION_CLEAR);
         }
     }
 
     private void applySpeedLevelPhysics(int levelWithinSection) {
-        lockDelay.setLockNs(MasterTables.getLockDelay(speedLevel, speedStage));
+        lockDelay.setLockNs(MasterTables.getLockDelay(speedLevel));
         lockDelay.setLockResetLimit(LOCK_RESET_LIMIT);
 
         are.clearOverrides();
-        MasterTables.applyARE(are, speedLevel, speedStage);
-        MasterTables.applyHandling(handlingConfig, speedLevel, speedStage);
-        MasterTables.applyGravity(gravity, speedLevel, levelWithinSection, speedStage);
+        MasterTables.applyARE(are, speedLevel);
+        MasterTables.applyHandling(handlingConfig, speedLevel);
+        MasterTables.applyGravity(gravity, speedLevel, levelWithinSection);
     }
 
     /* ========================== ROLL PHASE ========================== */
@@ -246,7 +267,9 @@ public class MasterRuleset extends BaseModeRuleset {
         if (rollTriggered || level < MAX_LEVEL) return;
 
         rollTriggered = true;
+        rollBoardAnimComplete = false;
         rollStartTime = now;
+        session.emitSoundCue(GameSession.SoundCue.SECTION_CLEAR);
 
         gradeTracker.addGradeValue(NORMAL_CLEAR_BONUS);
 
@@ -257,7 +280,7 @@ public class MasterRuleset extends BaseModeRuleset {
 
         double overflow = gradeTracker.getGradeOverflow();
 
-        session.getTimer().pause();
+        session.getTimer().pause(now);
         masterRollPhase = newPhase;
         gradeTracker.setPhase(newPhase, overflow);
         fadeMap.triggerBoardFade(Board.ROWS, newPhase, now);
@@ -309,12 +332,16 @@ public class MasterRuleset extends BaseModeRuleset {
     }
 
     private long currentNow() {
-        return (lastNowNs > 0L) ? lastNowNs : System.nanoTime();
+        return lastNowNs;
     }
 
     @Override
+    public boolean isRollIntroAnimating() {
+        return rollTriggered && !rollBoardAnimComplete;
+    }
+    @Override
     public boolean isRollActive() {
-        return rollTriggered;
+        return rollTriggered && rollBoardAnimComplete;
     }
 
     @Override
@@ -352,8 +379,12 @@ public class MasterRuleset extends BaseModeRuleset {
         level = Math.clamp(targetLevel, 0, MAX_LEVEL);
         sectionStartLevel = (level / 100) * 100;
         lastSection = level / 100;
-        speedLevel = MasterTables.getBaseSpeedLevel(level);
-        applySpeedLevelPhysics(0);
+        completedSections = lastSection;
+        lastCueSection = lastSection - 1;
+        lastEvaluatedSection = lastSection - 1;
+        coolOffset = 0;
+        speedLevel = computeEffectiveSpeedLevel();
+        applySpeedLevelPhysics(level - sectionStartLevel);
         syncHUDState(currentNow(), 0L);
     }
 

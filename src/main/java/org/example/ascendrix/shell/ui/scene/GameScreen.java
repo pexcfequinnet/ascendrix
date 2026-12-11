@@ -557,6 +557,11 @@ public final class GameScreen implements Screen {
         }
 
         ModeRuleset ruleset = session.getRuleset();
+        if (ruleset.isRollIntroAnimating()) {
+            audioManager.stopBgm();
+            return;
+        }
+
         int level = ruleset.getHUDState().getLevel();
         int speedLevel = ruleset.getSpeedLevel();
         boolean rollActive = phase == GamePhase.ROLL || ruleset.isRollActive();

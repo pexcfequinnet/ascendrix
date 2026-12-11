@@ -94,6 +94,7 @@ public final class ReplayPlayer {
                 if (!rotateCCW) {
                     rotateCCW = true;
                     lastRotationHeld = RotationDirection.CCW;
+                    buffer.setHeldRotation(getHeldIRS(), ts);
                     buffer.enqueueAction(InputAction.ROTATE_CCW, ts);
                 }
             }
@@ -101,6 +102,7 @@ public final class ReplayPlayer {
                 if (!rotateCW) {
                     rotateCW = true;
                     lastRotationHeld = RotationDirection.CW;
+                    buffer.setHeldRotation(getHeldIRS(), ts);
                     buffer.enqueueAction(InputAction.ROTATE_CW, ts);
                 }
             }
@@ -108,6 +110,7 @@ public final class ReplayPlayer {
                 if (!rotate180) {
                     rotate180 = true;
                     lastRotationHeld = RotationDirection.FLIP;
+                    buffer.setHeldRotation(getHeldIRS(), ts);
                     buffer.enqueueAction(InputAction.ROTATE_180, ts);
                 }
             }
@@ -130,14 +133,8 @@ public final class ReplayPlayer {
     private void applyUp(InputAction action, InputBuffer buffer) {
         if (action == null) return;
         switch (action) {
-            case LEFT -> {
-                left = false;
-                if (!right) buffer.clearDirection();
-            }
-            case RIGHT -> {
-                right = false;
-                if (!left) buffer.clearDirection();
-            }
+            case LEFT -> left = false;
+            case RIGHT -> right = false;
             case SOFT_DROP -> softDrop = false;
             case ROTATE_CCW -> {
                 rotateCCW = false;

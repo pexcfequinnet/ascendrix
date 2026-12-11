@@ -232,19 +232,17 @@ public class GameSession {
         }
         lastInputTick = nowNs;
 
-        if (!canControlPiece()) {
-            return;
-        }
-
         InputBuffer.TimedInput event;
         while ((event = inputBuffer.pollActionUpTo(nowNs)) != null) {
-            applyDiscreteAction(event.action(), nowNs);
-            if (!canControlPiece() || !phase.isPlayable()) {
-                return;
+            if (canControlPiece()) {
+                applyDiscreteAction(event.action(), nowNs);
+                if (!phase.isPlayable()) {
+                    return;
+                }
             }
         }
 
-        ruleset.getHandling().update(nowNs, horizontalDir, softDropHeld, this);
+        ruleset.getHandling().update(nowNs, horizontalDir, softDropHeld && canControlPiece(), this);
     }
 
     /**
@@ -325,7 +323,11 @@ public class GameSession {
     }
 
     private boolean canControlPiece() {
-        return !waitingToSpawn && !waitingForClearAnim && !board.isFading() && current != null;
+        return phase.isPlayable()
+                && !waitingToSpawn
+                && !waitingForClearAnim
+                && !board.isFading()
+                && current != null;
     }
 
     /* ========================== SPAWN & HOLD ========================== */
@@ -383,13 +385,6 @@ public class GameSession {
             }
         }
 
-        // IMS (Initial Movement System)
-        boolean movedOnSpawn = false;
-        int dir = inputBuffer.getHeldIMS(now);
-        if (dir != 0) {
-            move(dir, now);
-            movedOnSpawn = true;
-        }
 
         // Charged DAS carry-over into newly spawned piece
         MovementProcessor movement = ruleset.getHandling();
@@ -399,7 +394,7 @@ public class GameSession {
                 while (canMove(current.getX() + dasDir, current.getY())) {
                     move(dasDir, now);
                 }
-            } else if (!movedOnSpawn) {
+            } else {
                 move(dasDir, now);
             }
         }
@@ -621,7 +616,6 @@ public class GameSession {
         if (are.isDone(now)) {
             waitingToSpawn = false;
             are.reset();
-            ruleset.getHandling().resetDAS();
             spawnBlock(now);
             ruleset.onPieceSpawned(this);
         }

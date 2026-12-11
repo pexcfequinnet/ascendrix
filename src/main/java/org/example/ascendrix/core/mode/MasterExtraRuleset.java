@@ -28,10 +28,10 @@ public class MasterExtraRuleset extends BaseModeRuleset {
     // Torikan checkpoints (500, 1000, 1300)
     private static final int TORIKAN_GATE_1        = 500;
     private static final int TORIKAN_GATE_2        = 1000;
-    private static final int TORIKAN_GATE_3        = 1300;
-    private static final long TIME_LIMIT_500_MS    = 210_000L; // 3:30
-    private static final long TIME_LIMIT_1000_MS   = 390_000L; // 6:30
-    private static final long TIME_LIMIT_1300_MS   = 510_000L; // 8:30
+    private static final int TORIKAN_GATE_3        = 1500;
+    private static final long TIME_LIMIT_500_MS    = 183_000L; // 3:03
+    private static final long TIME_LIMIT_1000_MS   = 330_000L; // 5:30
+    private static final long TIME_LIMIT_1500_MS   = 475_000L; // 7:55
 
     private static final long ROLL_DURATION_NS           = 60_000_000_000L;
     private static final long REGRET_DISPLAY_DURATION_NS = 3_000_000_000L;
@@ -45,12 +45,12 @@ public class MasterExtraRuleset extends BaseModeRuleset {
     private int level = 0;
     private int lastSection = 0;
     private long sectionStartTimeNs = 0L;
-
+    private int lastCueSection = -1;
     private boolean timeLimitTriggered = false;
     private boolean rollTriggered = false;
     private long rollStartTime = -1L;
     private long regretDisplayTime = -1L;
-    private long lastNowNs = 0L;
+    private long lastNowNs = 1_000_000_000L;
 
     private MasterExtraRuleset(HandlingConfig handlingConfig,
                                MovementProcessor handling,
@@ -74,7 +74,7 @@ public class MasterExtraRuleset extends BaseModeRuleset {
         GravityModel gravity = new GravityModel(20.0);
         LockDelayTimer lockDelay = new LockDelayTimer(
                 MasterExtraTables.getSectionLockDelay(0),
-                DEFAULT_LOCK_RESET_LIMIT
+                MasterExtraTables.getSectionLockResetLimit(0)
         );
 
         return new MasterExtraRuleset(
@@ -108,7 +108,6 @@ public class MasterExtraRuleset extends BaseModeRuleset {
     @Override
     public void onPieceSpawned(GameSession session) {
         if (rollTriggered || timeLimitTriggered) return;
-
         long eventNow = currentNow();
         if (level < MAX_LEVEL - 1 && level % 100 != 99) {
             level++;
@@ -117,6 +116,7 @@ public class MasterExtraRuleset extends BaseModeRuleset {
         long elapsedNs = session.getTimer().getElapsedNs(eventNow);
         checkSectionTransition(session, elapsedNs, eventNow);
         int sectionIdx = MasterExtraTables.getSectionIndex(level);
+
         MasterExtraTables.applySectionARE(are, sectionIdx);
         MasterExtraTables.applySectionHandling(handlingConfig, sectionIdx);
         lockDelay.setLockNs(MasterExtraTables.getSectionLockDelay(sectionIdx));
@@ -180,7 +180,7 @@ public class MasterExtraRuleset extends BaseModeRuleset {
             session.clearGame();
             return true;
         }
-        if (previousLevel < TORIKAN_GATE_3 && level >= TORIKAN_GATE_3 && elapsedMs > TIME_LIMIT_1300_MS) {
+        if (previousLevel < TORIKAN_GATE_3 && level >= TORIKAN_GATE_3 && elapsedMs > TIME_LIMIT_1500_MS) {
             level = TORIKAN_GATE_3;
             timeLimitTriggered = true;
             session.clearGame();
@@ -191,6 +191,17 @@ public class MasterExtraRuleset extends BaseModeRuleset {
 
     private void checkSectionTransition(GameSession session, long elapsedNs, long now) {
         int currentSection = level / 100;
+
+        // x99 warning cue (fires once per section at 099, 199, ..., 1499 before crossing x00)
+        if (currentSection < MasterExtraTables.SECTION_COUNT
+                && level % 100 == 99
+                && lastCueSection < currentSection) {
+            lastCueSection = currentSection;
+            if (session != null) {
+                session.emitSoundCue(GameSession.SoundCue.LEVEL_99);
+            }
+        }
+
         if (currentSection <= lastSection) return;
 
         while (lastSection < currentSection) {
@@ -223,7 +234,7 @@ public class MasterExtraRuleset extends BaseModeRuleset {
 
         rollTriggered = true;
         rollStartTime = now;
-        session.getTimer().pause();
+        session.getTimer().pause(now);
         garbageSpawner.reset();
         session.emitSoundCue(GameSession.SoundCue.ROLL_START);
 
@@ -263,11 +274,6 @@ public class MasterExtraRuleset extends BaseModeRuleset {
         return level >= MONOCHROME_START_LEVEL && level < MAX_LEVEL;
     }
 
-    @Override
-    public boolean supportsPerfectClear() {
-        return true;
-    }
-
     /* ========================== HUD & RESULT ========================== */
 
     private void syncHUDState(long now, long elapsedMs) {
@@ -294,9 +300,8 @@ public class MasterExtraRuleset extends BaseModeRuleset {
     }
 
     private long currentNow() {
-        return (lastNowNs > 0L) ? lastNowNs : System.nanoTime();
+        return lastNowNs;
     }
-
     @Override
     public GameResult getResult() {
         MasterExtraGrade grade = gradeTracker.getCurrentGrade();
@@ -330,16 +335,10 @@ public class MasterExtraRuleset extends BaseModeRuleset {
     }
 
     public int getLevel()                            { return level; }
-    public int getCurrentSpeedLevel()                { return currentSpdLv; }
-    public MasterExtraGradeTracker getGradeTracker() { return gradeTracker; }
 
     @Override
     public int getSpeedLevel() {
         return currentSpdLv;
     }
 
-    @Override
-    public RollPhase getRollPhase() {
-        return RollPhase.NORMAL;
-    }
 }

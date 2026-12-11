@@ -22,20 +22,18 @@ public enum BgmTrack {
     MASTER_ROLL_FADING("master_roll_fading"),
     MASTER_ROLL_INVISIBLE("master_roll_invisible"),
 
-    // Master 1.1 (Speed Levels 1-7 + Roll)
+    // Master Extra (4 section tracks, continues through credits)
     MASTER_EXTRA_1("master_extra_1"),
     MASTER_EXTRA_2("master_extra_2"),
     MASTER_EXTRA_3("master_extra_3"),
     MASTER_EXTRA_4("master_extra_4"),
-    MASTER_EXTRA_ROLL("master_extra_roll"),
 
-    // Overdrive (Speed Levels + Ultimate Roll)
+    // Overdrive (5 section tracks, continues through credits)
     OVERDRIVE_1("overdrive_1"),
     OVERDRIVE_2("overdrive_2"),
     OVERDRIVE_3("overdrive_3"),
     OVERDRIVE_4("overdrive_4"),
-    OVERDRIVE_5("overdrive_5"),
-    OVERDRIVE_ROLL("overdrive_roll");
+    OVERDRIVE_5("overdrive_5");
 
     private final String fileStem;
 
@@ -72,9 +70,7 @@ public enum BgmTrack {
             if (level % 100 < 80) return false;
 
             int nextSectionLevel = ((level / 100) + 1) * 100;
-            boolean nextIsRoll = (mode == GameMode.MASTER && nextSectionLevel >= 1000)
-                    || (mode == GameMode.MASTER_EXTRA && nextSectionLevel >= 1500)
-                    || (mode == GameMode.OVERDRIVE && nextSectionLevel >= 2500);
+            boolean nextIsRoll = (mode == GameMode.MASTER && nextSectionLevel >= 1000);
 
             BgmTrack upcoming = resolve(
                     mode,
@@ -108,27 +104,29 @@ public enum BgmTrack {
                             ? MASTER_ROLL_INVISIBLE
                             : MASTER_ROLL_FADING;
                 }
-                if (speedLevel >= 3 || level >= 700) yield MASTER_3;
-                if (speedLevel == 2 || level >= 500) yield MASTER_2;
+                if (speedLevel >= 8 || level >= 700) yield MASTER_3;
+                if (speedLevel == 6 || level >= 500) yield MASTER_2;
                 yield MASTER_1;
             }
 
             case MASTER_EXTRA -> {
-//                if (rollActive || level >= 1500) yield MASTER_EXTRA_ROLL;
-                if (level >= 1000)               yield MASTER_EXTRA_4;
-                if (level >= 700)               yield MASTER_EXTRA_3;
-                if (level >= 500)                yield MASTER_EXTRA_2;
+                if (level >= 1000) yield MASTER_EXTRA_4;
+                if (level >= 700)  yield MASTER_EXTRA_3;
+                if (level >= 500)  yield MASTER_EXTRA_2;
                 yield MASTER_EXTRA_1;
             }
 
             case OVERDRIVE -> {
-//                if (rollActive || level >= 2500) yield OVERDRIVE_ROLL;
-                if (level >= 2000)               yield OVERDRIVE_5;
-                if (level >= 1500)               yield OVERDRIVE_4;
-                if (level >= 1000)                yield OVERDRIVE_3;
-                if (level >= 500)                yield OVERDRIVE_2;
+                if (level >= 2000) yield OVERDRIVE_5;
+                if (level >= 1500) yield OVERDRIVE_4;
+                if (level >= 1000) yield OVERDRIVE_3;
+                if (level >= 500)  yield OVERDRIVE_2;
                 yield OVERDRIVE_1;
             }
         };
+    }
+
+    public boolean isLooping() {
+        return this != MASTER_ROLL_FADING && this != MASTER_ROLL_INVISIBLE;
     }
 }

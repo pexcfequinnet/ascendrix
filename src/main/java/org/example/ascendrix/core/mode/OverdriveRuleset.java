@@ -28,6 +28,12 @@ public class OverdriveRuleset extends BaseModeRuleset {
     public static final long TORIKAN_500_MS = 180_000L;
     public static final long TORIKAN_1000_MS = 300_000L;
     public static final long TORIKAN_2000_MS = 480_000L;
+    private boolean torikan500Checked = false;
+    private boolean torikan1000Checked = false;
+    private boolean torikan2000Checked = false;
+    private boolean timeLimitTriggered = false;
+    private long torikanWipeEndNs = -1L;
+
     public static final long GM_CLEAR_MAX_MS = 600_000L;
     public static final long GOLD_GM_CLEAR_MAX_MS = 540_000L;
     public static final int ROLL_LOCK_RESET_LIMIT = 8;
@@ -49,15 +55,11 @@ public class OverdriveRuleset extends BaseModeRuleset {
     private long sectionStartTimeNs = -1L;
     private long regretDisplayTime = -1L;
 
-    private boolean torikan500Checked = false;
-    private boolean torikan1000Checked = false;
-    private boolean torikan2000Checked = false;
-    private boolean timeLimitTriggered = false;
 
     private long clear2500TimeMs = -1L;
     private boolean rollActive = false;
     private long rollStartTimeNs = -1L;
-    private long lastNowNs = 0L;
+    private long lastNowNs = 1_000_000_000L;
 
     private OverdriveRuleset(HandlingConfig config,
                              MovementProcessor handling,
@@ -81,7 +83,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
         GravityModel gravity = new GravityModel(20.0);
         LockDelayTimer lockDelay = new LockDelayTimer(
                 OverdriveTables.getSectionLockDelay(0),
-                NORMAL_LOCK_RESET_LIMIT
+                OverdriveTables.getSectionLockResetLimit(0)
         );
 
         return new OverdriveRuleset(
@@ -101,6 +103,10 @@ public class OverdriveRuleset extends BaseModeRuleset {
         this.lastNowNs = now;
         if (sectionStartTimeNs < 0L) {
             sectionStartTimeNs = now;
+        }
+
+        if (rollPhase != RollPhase.NORMAL) {
+            fadeMap.updateFrameTime(now);
         }
 
         checkRollTimeout(now, session);
@@ -150,8 +156,10 @@ public class OverdriveRuleset extends BaseModeRuleset {
 
         checkSectionTransition(eventNow, session);
         int sectionIdx = OverdriveTables.getSectionIndex(level);
-        lockDelay.setLockNs(OverdriveTables.getSectionLockDelay(sectionIdx));
-        lockDelay.setLockResetLimit(rollActive ? ROLL_LOCK_RESET_LIMIT : NORMAL_LOCK_RESET_LIMIT);
+        OverdriveTables.applyGravity(gravity, level);
+        OverdriveTables.applySectionARE(are, sectionIdx);
+        OverdriveTables.applySectionLockDelay(lockDelay, sectionIdx);
+        syncHUDState(eventNow, session.getTimer().getElapsedMs(eventNow));
     }
 
     @Override
@@ -166,6 +174,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
         long elapsedMs = session.getTimer().getElapsedMs(eventNow);
 
         if (!rollActive && !timeLimitTriggered && lines > 0) {
+            int previousLevel = level;
             int increment = switch (lines) {
                 case 1 -> 1;
                 case 2 -> 2;
@@ -175,8 +184,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
             };
             level = Math.min(level + increment, MAX_LEVEL);
 
-            if (checkTorikan(level, elapsedMs, session)) {
-                checkSectionTransition(eventNow, session);
+            if (checkTorikan(previousLevel, level, elapsedMs, eventNow, session)) {
                 syncHUDState(eventNow, elapsedMs);
                 return;
             }
@@ -191,6 +199,17 @@ public class OverdriveRuleset extends BaseModeRuleset {
         syncHUDState(eventNow, elapsedMs);
     }
 
+    private void triggerTorikanClear(int gateLevel, long now, GameSession session) {
+        level = gateLevel;
+        timeLimitTriggered = true;
+        checkSectionTransition(now, session);
+
+        session.getTimer().pause(now);
+        rollPhase = RollPhase.INVISIBLE;
+        fadeMap.triggerBoardFade(Board.ROWS, RollPhase.INVISIBLE, now);
+        // Match FadeMap's full-board wipe duration (or adjust if FadeMap exposes getWipeDurationNs())
+        torikanWipeEndNs = now + 800_000_000L;
+    }
     /* ========================== SECTIONS, TORIKAN & ROLL ========================== */
 
     private void checkSectionTransition(long now, GameSession session) {
@@ -229,52 +248,62 @@ public class OverdriveRuleset extends BaseModeRuleset {
     }
 
     private void updateVisibilityPhase(long now) {
-        if (rollActive || level >= 2400) {
+        if (rollActive) {
             if (rollPhase != RollPhase.INVISIBLE) {
                 rollPhase = RollPhase.INVISIBLE;
                 fadeMap.triggerBoardFade(Board.ROWS, RollPhase.INVISIBLE, now);
             }
+        } else if (level >= 2400) {
+            if (rollPhase != RollPhase.INVISIBLE) {
+                rollPhase = RollPhase.INVISIBLE;
+                fadeMap.activateInvisible(now);
+            }
         } else if (level >= 2000) {
             OverdriveTables.FadeEntry fade = OverdriveTables.getFadeEntry(currentSection);
-            fadeMap.setFadeTiming(fade.delayNs(), fade.durationNs());
             if (rollPhase != RollPhase.FADING) {
                 rollPhase = RollPhase.FADING;
-                fadeMap.triggerBoardFade(Board.ROWS, RollPhase.FADING, now);
+                fadeMap.activateFading(now, fade.delayNs(), fade.durationNs());
+            } else {
+                fadeMap.setFadingTimingNs(fade.delayNs(), fade.durationNs());
             }
         } else {
             rollPhase = RollPhase.NORMAL;
         }
     }
 
-    private boolean checkTorikan(int currentLevel, long elapsedMs, GameSession session) {
-        if (!torikan500Checked && currentLevel >= 500) {
+    private boolean checkTorikan(int previousLevel, int currentLevel, long elapsedMs, long now, GameSession session) {
+        if (!torikan500Checked && previousLevel < 500 && currentLevel >= 500) {
             torikan500Checked = true;
             if (elapsedMs > TORIKAN_500_MS) {
-                level = 500;
-                timeLimitTriggered = true;
-                session.clearGame();
+                endAtTorikan(500, now, session);
                 return true;
             }
         }
-        if (!torikan1000Checked && currentLevel >= 1000) {
+        if (!torikan1000Checked && previousLevel < 1000 && currentLevel >= 1000) {
             torikan1000Checked = true;
             if (elapsedMs > TORIKAN_1000_MS) {
-                level = 1000;
-                timeLimitTriggered = true;
-                session.clearGame();
+                endAtTorikan(1000, now, session);
                 return true;
             }
         }
-        if (!torikan2000Checked && currentLevel >= 2000) {
+        if (!torikan2000Checked && previousLevel < 2000 && currentLevel >= 2000) {
             torikan2000Checked = true;
             if (elapsedMs > TORIKAN_2000_MS) {
-                level = 2000;
-                timeLimitTriggered = true;
-                session.clearGame();
+                endAtTorikan(2000, now, session);
                 return true;
             }
         }
         return false;
+    }
+
+    private void endAtTorikan(int gateLevel, long now, GameSession session) {
+        level = gateLevel;
+        timeLimitTriggered = true;
+        checkSectionTransition(now, session);
+        session.getTimer().pause(now);
+        rollPhase = RollPhase.INVISIBLE;
+        fadeMap.triggerBoardFade(Board.ROWS, RollPhase.INVISIBLE, now);
+        session.clearGame();
     }
 
     private void startCreditRoll(long now, long clear2500TimeMs, GameSession session) {
@@ -287,7 +316,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
         garbageSpawner.reset();
         applySectionPhysics(OverdriveTables.getSectionIndex(MAX_LEVEL));
 
-        session.getTimer().pause();
+        session.getTimer().pause(now);
         session.emitSoundCue(GameSession.SoundCue.ROLL_START);
         fadeMap.triggerBoardFade(Board.ROWS, RollPhase.INVISIBLE, now);
     }
@@ -314,7 +343,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
     private void syncHUDState(long now, long elapsedMs) {
         int displayLevel = Math.min(level, MAX_LEVEL);
         int sectionStart = (displayLevel / 100) * 100;
-        int sectionEnd = (displayLevel >= MAX_LEVEL) ? MAX_LEVEL : Math.min(sectionStart + 100, MAX_LEVEL);
+        int sectionEnd = (displayLevel == MAX_LEVEL) ? MAX_LEVEL : Math.min(sectionStart + 100, MAX_LEVEL);
 
         hudState.updateStats(displayLevel, sectionEnd, gradeTracker.getDisplayGrade(), elapsedMs);
         hudState.setRollActive(rollActive);
@@ -335,7 +364,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
     }
 
     private long currentNow() {
-        return (lastNowNs > 0L) ? lastNowNs : System.nanoTime();
+        return lastNowNs;
     }
 
     @Override
@@ -356,11 +385,6 @@ public class OverdriveRuleset extends BaseModeRuleset {
     @Override
     public boolean isInvisible() {
         return rollActive || level >= 2400;
-    }
-
-    @Override
-    public boolean supportsPerfectClear() {
-        return true;
     }
 
     @Override

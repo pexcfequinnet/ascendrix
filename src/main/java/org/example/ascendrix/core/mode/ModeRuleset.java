@@ -43,6 +43,9 @@ public interface ModeRuleset {
     default boolean isInvisible() { return false; }
     default FadeMap getFadeMap() { return null; }
 
+    default boolean isRollIntroAnimating() {
+        return false;
+    }
     // Optional TGM / audio telemetry
     default int getSpeedLevel() { return 1; }
     default RollPhase getRollPhase() { return RollPhase.NORMAL; }
