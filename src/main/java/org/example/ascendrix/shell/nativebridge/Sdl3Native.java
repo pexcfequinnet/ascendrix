@@ -12,9 +12,10 @@ import static java.lang.foreign.ValueLayout.*;
 public final class Sdl3Native {
 
     // SDL_Init flags
-    public static final int SDL_INIT_AUDIO  = 0x00000010;
-    public static final int SDL_INIT_VIDEO  = 0x00000020;
-    public static final int SDL_INIT_EVENTS = 0x00004000;
+    public static final int SDL_INIT_AUDIO   = 0x00000010;
+    public static final int SDL_INIT_VIDEO   = 0x00000020;
+    public static final int SDL_INIT_GAMEPAD = 0x00002000;
+    public static final int SDL_INIT_EVENTS  = 0x00004000;
 
     // SDL_WindowFlags
     public static final long SDL_WINDOW_FULLSCREEN         = 0x0000000000000001L;
@@ -22,14 +23,21 @@ public final class Sdl3Native {
     public static final long SDL_WINDOW_HIGH_PIXEL_DENSITY = 0x0000000000002000L;
 
     // SDL_EventType
-    public static final int SDL_EVENT_QUIT              = 0x100;
-    public static final int SDL_EVENT_WINDOW_FOCUS_LOST = 0x20F;
-    public static final int SDL_EVENT_KEY_DOWN          = 0x300;
-    public static final int SDL_EVENT_KEY_UP            = 0x301;
-    public static final int SDL_EVENT_TEXT_INPUT        = 0x303;
-    public static final int SDL_EVENT_MOUSE_MOTION      = 0x400;
-    public static final int SDL_EVENT_MOUSE_BUTTON_DOWN = 0x401;
-    public static final int SDL_EVENT_MOUSE_BUTTON_UP   = 0x402;
+    public static final int SDL_EVENT_QUIT                 = 0x100;
+    public static final int SDL_EVENT_WINDOW_FOCUS_GAINED  = 0x20E;
+    public static final int SDL_EVENT_WINDOW_FOCUS_LOST    = 0x20F;
+    public static final int SDL_EVENT_KEY_DOWN             = 0x300;
+    public static final int SDL_EVENT_KEY_UP               = 0x301;
+    public static final int SDL_EVENT_TEXT_INPUT           = 0x303;
+    public static final int SDL_EVENT_MOUSE_MOTION         = 0x400;
+    public static final int SDL_EVENT_MOUSE_BUTTON_DOWN    = 0x401;
+    public static final int SDL_EVENT_MOUSE_BUTTON_UP      = 0x402;
+    public static final int SDL_EVENT_GAMEPAD_AXIS_MOTION  = 0x650;
+    public static final int SDL_EVENT_GAMEPAD_BUTTON_DOWN  = 0x651;
+    public static final int SDL_EVENT_GAMEPAD_BUTTON_UP    = 0x652;
+    public static final int SDL_EVENT_GAMEPAD_ADDED        = 0x653;
+    public static final int SDL_EVENT_GAMEPAD_REMOVED      = 0x654;
+    public static final int SDL_EVENT_GAMEPAD_REMAPPED     = 0x655;
 
     // SDL_BlendMode & VSync
     public static final int SDL_BLENDMODE_BLEND = 0x00000001;
@@ -103,19 +111,53 @@ public final class Sdl3Native {
             JAVA_FLOAT.withName("y")           // 32
     );
 
+    public static final StructLayout SDL_GAMEPAD_AXIS_EVENT_LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("type"),         // 0
+            JAVA_INT.withName("reserved"),     // 4
+            JAVA_LONG.withName("timestamp"),   // 8
+            JAVA_INT.withName("which"),        // 16 (SDL_JoystickID)
+            JAVA_BYTE.withName("axis"),        // 20
+            JAVA_BYTE.withName("padding1"),    // 21
+            JAVA_BYTE.withName("padding2"),    // 22
+            JAVA_BYTE.withName("padding3"),    // 23
+            JAVA_SHORT.withName("value"),      // 24
+            JAVA_SHORT.withName("padding4")    // 26..28
+    );
+
+    public static final StructLayout SDL_GAMEPAD_BUTTON_EVENT_LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("type"),         // 0
+            JAVA_INT.withName("reserved"),     // 4
+            JAVA_LONG.withName("timestamp"),   // 8
+            JAVA_INT.withName("which"),        // 16 (SDL_JoystickID)
+            JAVA_BYTE.withName("button"),      // 20
+            JAVA_BOOLEAN.withName("down"),     // 21
+            JAVA_BYTE.withName("padding1"),    // 22
+            JAVA_BYTE.withName("padding2")     // 23..24
+    );
+
+    public static final StructLayout SDL_GAMEPAD_DEVICE_EVENT_LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("type"),         // 0
+            JAVA_INT.withName("reserved"),     // 4
+            JAVA_LONG.withName("timestamp"),   // 8
+            JAVA_INT.withName("which")         // 16 (SDL_JoystickID)
+    );
+
     public static final GroupLayout SDL_EVENT_LAYOUT = MemoryLayout.unionLayout(
             JAVA_INT.withName("type"),
             SDL_KEYBOARD_EVENT_LAYOUT.withName("key"),
             SDL_TEXT_INPUT_EVENT_LAYOUT.withName("text"),
             SDL_MOUSE_MOTION_EVENT_LAYOUT.withName("motion"),
             SDL_MOUSE_BUTTON_EVENT_LAYOUT.withName("button"),
+            SDL_GAMEPAD_AXIS_EVENT_LAYOUT.withName("gaxis"),
+            SDL_GAMEPAD_BUTTON_EVENT_LAYOUT.withName("gbutton"),
+            SDL_GAMEPAD_DEVICE_EVENT_LAYOUT.withName("gdevice"),
             MemoryLayout.sequenceLayout(128, JAVA_BYTE)
     );
 
     // Must be initialized BEFORE any downcall(...) calls below
     private static final Linker LINKER = Linker.nativeLinker();
     private static final SymbolLookup SDL = loadSdlLibrary();
-    // Fallback sdl loader
+
     private static SymbolLookup loadSdlLibrary() {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (os.contains("win")) {
@@ -191,6 +233,10 @@ public final class Sdl3Native {
             FunctionDescriptor.ofVoid(JAVA_INT));
 
     // Window & Events
+    public static final MethodHandle SDL_GetWindowProperties = downcall("SDL_GetWindowProperties",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    public static final MethodHandle SDL_GetPointerProperty = downcall("SDL_GetPointerProperty",
+            FunctionDescriptor.of(ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
     public static final MethodHandle SDL_CreateWindow = downcall("SDL_CreateWindow",
             FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_LONG));
     public static final MethodHandle SDL_DestroyWindow = downcall("SDL_DestroyWindow",
@@ -215,6 +261,14 @@ public final class Sdl3Native {
             FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
     public static final MethodHandle SDL_ConvertEventToRenderCoordinates = downcall("SDL_ConvertEventToRenderCoordinates",
             FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, ADDRESS));
+
+    // Gamepad
+    public static final MethodHandle SDL_OpenGamepad = downcall("SDL_OpenGamepad",
+            FunctionDescriptor.of(ADDRESS, JAVA_INT));
+    public static final MethodHandle SDL_CloseGamepad = downcall("SDL_CloseGamepad",
+            FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle SDL_GetGamepadName = downcall("SDL_GetGamepadName",
+            FunctionDescriptor.of(ADDRESS, ADDRESS));
 
     // 2D Hardware Renderer (D3D12 on Windows / Vulkan on Wayland)
     public static final MethodHandle SDL_FlushRenderer = downcall("SDL_FlushRenderer",

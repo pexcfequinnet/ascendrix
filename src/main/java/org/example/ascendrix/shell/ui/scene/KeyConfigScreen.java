@@ -13,6 +13,7 @@ public final class KeyConfigScreen implements Screen {
 
     private static final int ACCENT_ORANGE = 0xFB923CFF;
     private static final int LISTENING_BG  = 0x7C2D12FF;
+    private static final int SLOTS         = KeyBindingConfig.MAX_SLOTS; // 3
 
     private final KeyBindingConfig bindingConfig;
     private final StorageAdapter storageAdapter;
@@ -23,15 +24,19 @@ public final class KeyConfigScreen implements Screen {
     private final int itemsPerColumn = (int) Math.ceil(actions.length / 2.0);
 
     private InputAction listeningAction = null;
-    private int focusedIndex = 0; // 0 .. actions.length - 1, actions.length = RESET, actions.length + 1 = SAVE & RETURN
+    private int listeningSlot = -1;
+
+    // 0 .. (actions.length * SLOTS - 1) = action/slot badges
+    // actions.length * SLOTS = RESET DEFAULTS, +1 = SAVE & RETURN
+    private int focusedIndex = 0;
     private float mouseX = -1f;
     private float mouseY = -1f;
     private long animTimeNs = 0L;
 
-    // Cached layout rects in virtual 1280x720 space
-    private final float[] rowX = new float[actions.length];
-    private final float[] rowY = new float[actions.length];
-    private float rowW, rowH;
+    // Cached badge rects in virtual 1280x720 space
+    private final float[][] badgeX = new float[actions.length][SLOTS];
+    private final float[][] badgeY = new float[actions.length][SLOTS];
+    private float badgeW, badgeH;
     private float resetBtnX, resetBtnY, resetBtnW, resetBtnH;
     private float backBtnX, backBtnY, backBtnW, backBtnH;
 
@@ -57,8 +62,8 @@ public final class KeyConfigScreen implements Screen {
 
         ui.fillBackdrop(Sdl3UiRenderer.BG_DARK);
 
-        float panelW = 940f;
-        float panelH = 590f;
+        float panelW = 1140f;
+        float panelH = 610f;
         float panelX = (vw - panelW) * 0.5f;
         float panelY = (vh - panelH) * 0.5f;
 
@@ -70,20 +75,40 @@ public final class KeyConfigScreen implements Screen {
         float cx = vw * 0.5f;
 
         // Header & Subtitle
-        ui.drawText("KEYBIND CONFIGURATION", cx, panelY + 28f, 32f, ACCENT_ORANGE, Align.CENTER);
+        ui.drawText("KEYBIND CONFIGURATION", cx, panelY + 24f, 32f, ACCENT_ORANGE, Align.CENTER);
         String subtitle = isListening()
-                ? "PRESS ANY KEY TO BIND  [" + formatActionName(listeningAction) + "]   (ESC TO CANCEL)"
-                : "SELECT AN ACTION TO REBIND  ·  ESC TO SAVE & RETURN";
+                ? "PRESS ANY KEY OR CONTROLLER INPUT FOR  [" + formatActionName(listeningAction)
+                + " · SLOT " + (listeningSlot + 1) + "]   (ESC TO CANCEL)"
+                : "CLICK OR SELECT A SLOT TO REBIND  ·  RIGHT-CLICK / DEL TO CLEAR  ·  ESC TO SAVE & RETURN";
         int subColor = isListening() ? Sdl3UiRenderer.ACCENT_GOLD : Sdl3UiRenderer.TEXT_SECONDARY;
-        drawFittedText(ui, subtitle, cx, panelY + 70f, panelW - 84f, 14f, subColor, Align.CENTER);
+        drawFittedText(ui, subtitle, cx, panelY + 64f, panelW - 72f, 13.5f, subColor, Align.CENTER);
 
         // Two-Column Action Grid
-        float colGap = 36f;
-        float innerPadX = 42f;
-        rowW = (panelW - innerPadX * 2f - colGap) * 0.5f;
-        rowH = 54f;
+        float colGap = 28f;
+        float innerPadX = 32f;
+        float rowW = (panelW - innerPadX * 2f - colGap) * 0.5f;
+        float rowH = 54f;
         float rowGapY = 14f;
-        float gridStartY = panelY + 114f;
+        float gridStartY = panelY + 118f;
+
+        // Slot badge geometry inside each row
+        float slotGap = 6f;
+        float rightPad = 10f;
+        badgeW = 108f;
+        badgeH = 36f;
+        float totalBadgesW = SLOTS * badgeW + (SLOTS - 1) * slotGap;
+
+        // Column Slot Headers (PRIMARY / SECONDARY / PAD)
+        String[] slotLabels = {"SLOT 1", "SLOT 2", "PAD / 3"};
+        for (int col = 0; col < 2; col++) {
+            float rx = panelX + innerPadX + col * (rowW + colGap);
+            float firstBadgeX = rx + rowW - rightPad - totalBadgesW;
+            for (int s = 0; s < SLOTS; s++) {
+                float bx = firstBadgeX + s * (badgeW + slotGap);
+                drawFittedText(ui, slotLabels[s], bx + badgeW * 0.5f, gridStartY - 14f,
+                        badgeW - 4f, 11f, Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
+            }
+        }
 
         boolean pulse = ((animTimeNs / 320_000_000L) % 2L) == 0L;
 
@@ -93,52 +118,83 @@ public final class KeyConfigScreen implements Screen {
 
             float rx = panelX + innerPadX + col * (rowW + colGap);
             float ry = gridStartY + row * (rowH + rowGapY);
-            rowX[i] = rx;
-            rowY[i] = ry;
 
             InputAction action = actions[i];
-            boolean listening = (listeningAction == action);
-            boolean hovered = !isListening() && Sdl3UiRenderer.hitTest(mouseX, mouseY, rx, ry, rowW, rowH);
-            boolean focused = (focusedIndex == i);
+            boolean rowListening = (listeningAction == action);
+            boolean rowHasFocus = (focusedIndex < actions.length * SLOTS) && (focusedIndex / SLOTS == i);
 
             // Row Card
-            int rowBg = listening ? LISTENING_BG
-                    : (hovered || focused ? Sdl3UiRenderer.CARD_ELEVATED : 0x0F131CFF);
-            int rowBorder = listening ? ACCENT_ORANGE
-                    : (focused ? Sdl3UiRenderer.BORDER_FOCUS : Sdl3UiRenderer.BORDER_SUBTLE);
+            int rowBg = rowListening ? 0x2A1810FF
+                    : (rowHasFocus ? Sdl3UiRenderer.CARD_ELEVATED : 0x0F131CFF);
+            int rowBorder = rowListening ? ACCENT_ORANGE
+                    : (rowHasFocus ? Sdl3UiRenderer.BORDER_FOCUS : Sdl3UiRenderer.BORDER_SUBTLE);
 
             ui.fillRect(rx, ry, rowW, rowH, rowBg);
-            ui.strokeRect(rx, ry, rowW, rowH, (listening || focused) ? 2.0f : 1.0f, rowBorder);
+            ui.strokeRect(rx, ry, rowW, rowH, (rowListening || rowHasFocus) ? 1.5f : 1.0f, rowBorder);
 
-            // Keycap Badge Geometry (Right)
-            float badgeW = 164f;
-            float badgeH = 36f;
-            float badgeX = rx + rowW - badgeW - 12f;
-            float badgeY = ry + (rowH - badgeH) * 0.5f;
+            float firstBadgeX = rx + rowW - rightPad - totalBadgesW;
 
-            // Action Label (Left, clamped before badgeX)
-            float maxActionW = Math.max(40f, (badgeX - rx) - 28f);
-            drawFittedText(ui, formatActionName(action), rx + 18f, ry + rowH * 0.5f,
-                    maxActionW, 16f, Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
+            // Action Label (Left, clamped before first badge)
+            float maxActionW = Math.max(40f, (firstBadgeX - rx) - 22f);
+            drawFittedText(ui, formatActionName(action), rx + 14f, ry + rowH * 0.5f,
+                    maxActionW, 15f, Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
 
-            // Keycap Badge Render
-            int badgeBg = listening ? (pulse ? ACCENT_ORANGE : 0xEA580CFF) : 0x1E293BFF;
-            int badgeTextColor = listening ? 0x090C10FF : Sdl3UiRenderer.ACCENT_CYAN;
-            String keyText = listening ? "PRESS KEY..." : formatKeyName(bindingConfig.getKeyForAction(action));
+            // Render the 3 Slot Badges
+            for (int s = 0; s < SLOTS; s++) {
+                float bx = firstBadgeX + s * (badgeW + slotGap);
+                float by = ry + (rowH - badgeH) * 0.5f;
+                badgeX[i][s] = bx;
+                badgeY[i][s] = by;
 
-            ui.fillRect(badgeX, badgeY, badgeW, badgeH, badgeBg);
-            ui.strokeRect(badgeX, badgeY, badgeW, badgeH, 1.0f,
-                    listening ? Sdl3UiRenderer.TEXT_PRIMARY : Sdl3UiRenderer.BORDER_SUBTLE);
-            drawFittedText(ui, keyText, badgeX + badgeW * 0.5f, badgeY + badgeH * 0.5f,
-                    badgeW - 16f, 14f, badgeTextColor, Align.CENTER);
+                int flatIdx = i * SLOTS + s;
+                boolean slotListening = (listeningAction == action && listeningSlot == s);
+                boolean slotHovered = !isListening() && Sdl3UiRenderer.hitTest(mouseX, mouseY, bx, by, badgeW, badgeH);
+                boolean slotFocused = (focusedIndex == flatIdx);
+
+                GameKey boundKey = bindingConfig.getKeyForAction(action, s);
+                boolean isUnbound = (boundKey == null || boundKey == GameKey.UNKNOWN);
+
+                int badgeBg;
+                if (slotListening) {
+                    badgeBg = pulse ? ACCENT_ORANGE : 0xEA580CFF;
+                } else if (slotHovered || slotFocused) {
+                    badgeBg = 0x2D3B52FF;
+                } else {
+                    badgeBg = 0x1A2232FF;
+                }
+
+                int badgeTextColor;
+                if (slotListening) {
+                    badgeTextColor = 0x090C10FF;
+                } else if (isUnbound) {
+                    badgeTextColor = 0x64748BFF;
+                } else if (boundKey.isGamepad()) {
+                    badgeTextColor = Sdl3UiRenderer.ACCENT_GOLD;
+                } else {
+                    badgeTextColor = Sdl3UiRenderer.ACCENT_CYAN;
+                }
+
+                int badgeBorder = slotListening ? Sdl3UiRenderer.TEXT_PRIMARY
+                        : ((slotFocused || slotHovered) ? ACCENT_ORANGE : Sdl3UiRenderer.BORDER_SUBTLE);
+
+                String keyText = slotListening ? "PRESS..." : formatKeyName(boundKey);
+
+                ui.fillRect(bx, by, badgeW, badgeH, badgeBg);
+                ui.strokeRect(bx, by, badgeW, badgeH, (slotListening || slotFocused) ? 1.75f : 1.0f, badgeBorder);
+                drawFittedText(ui, keyText, bx + badgeW * 0.5f, by + badgeH * 0.5f,
+                        badgeW - 10f, 12.5f, badgeTextColor, Align.CENTER);
+            }
         }
 
         // Bottom Action Bar
-        float btnY = panelY + panelH - 76f;
+        int resetIdx = actions.length * SLOTS;
+        int backIdx = resetIdx + 1;
+
+        float btnY = panelY + panelH - 72f;
         resetBtnW = 220f;
-        resetBtnH = 48f;
+        resetBtnH = 46f;
         backBtnW = 250f;
-        backBtnH = 48f;
+        backBtnH = 46f;
         float btnGap = 24f;
         float totalBtnW = resetBtnW + btnGap + backBtnW;
         resetBtnX = cx - totalBtnW * 0.5f;
@@ -150,9 +206,9 @@ public final class KeyConfigScreen implements Screen {
         boolean hoverBack = !isListening() && Sdl3UiRenderer.hitTest(mouseX, mouseY, backBtnX, backBtnY, backBtnW, backBtnH);
 
         drawFittedButton(ui, "RESET DEFAULTS", resetBtnX, resetBtnY, resetBtnW, resetBtnH,
-                0x334155FF, hoverReset, focusedIndex == actions.length, 15f);
+                0x334155FF, hoverReset, focusedIndex == resetIdx, 15f);
         drawFittedButton(ui, "SAVE & RETURN", backBtnX, backBtnY, backBtnW, backBtnH,
-                0xC2410CFF, hoverBack, focusedIndex == actions.length + 1, 15f);
+                0xC2410CFF, hoverBack, focusedIndex == backIdx, 15f);
     }
 
     /* ========================== INPUT & REBINDING ========================== */
@@ -163,59 +219,102 @@ public final class KeyConfigScreen implements Screen {
 
         if (isListening()) {
             if (key != GameKey.ESCAPE) {
-                bindingConfig.bind(listeningAction, key);
+                bindingConfig.bind(listeningAction, listeningSlot, key);
                 playUiClick();
             }
             listeningAction = null;
+            listeningSlot = -1;
             return;
         }
 
-        int resetIdx = actions.length;
-        int backIdx = actions.length + 1;
+        int totalSlots = actions.length * SLOTS;
+        int resetIdx = totalSlots;
+        int backIdx = totalSlots + 1;
 
         switch (key) {
-            case ESCAPE -> exitScreen();
-            case UP, W -> {
+            case ESCAPE, GP_B -> exitScreen();
+            case BACKSPACE, DELETE -> {
+                if (focusedIndex < totalSlots) {
+                    int actionIdx = focusedIndex / SLOTS;
+                    int slot = focusedIndex % SLOTS;
+                    bindingConfig.unbind(actions[actionIdx], slot);
+                    playUiClick();
+                }
+            }
+            case UP, W, GP_DPAD_UP, GP_LS_UP -> {
                 if (focusedIndex >= resetIdx) {
-                    focusedIndex = itemsPerColumn - 1;
+                    int col = (focusedIndex == resetIdx) ? 0 : 1;
+                    int lastRow = Math.min(itemsPerColumn - 1, actions.length - 1 - col * itemsPerColumn);
+                    int actionIdx = col * itemsPerColumn + Math.max(0, lastRow);
+                    focusedIndex = actionIdx * SLOTS;
                 } else {
-                    int col = focusedIndex / itemsPerColumn;
-                    int row = focusedIndex % itemsPerColumn;
+                    int actionIdx = focusedIndex / SLOTS;
+                    int slot = focusedIndex % SLOTS;
+                    int col = actionIdx / itemsPerColumn;
+                    int row = actionIdx % itemsPerColumn;
                     row = (row - 1 + itemsPerColumn) % itemsPerColumn;
-                    int next = col * itemsPerColumn + row;
-                    focusedIndex = Math.min(next, actions.length - 1);
+                    int nextAction = Math.min(col * itemsPerColumn + row, actions.length - 1);
+                    focusedIndex = nextAction * SLOTS + slot;
                 }
                 playUiClick();
             }
-            case DOWN, S -> {
+            case DOWN, S, GP_DPAD_DOWN, GP_LS_DOWN -> {
                 if (focusedIndex >= resetIdx) {
                     focusedIndex = 0;
                 } else {
-                    int col = focusedIndex / itemsPerColumn;
-                    int row = focusedIndex % itemsPerColumn;
+                    int actionIdx = focusedIndex / SLOTS;
+                    int slot = focusedIndex % SLOTS;
+                    int col = actionIdx / itemsPerColumn;
+                    int row = actionIdx % itemsPerColumn;
                     if (row + 1 >= itemsPerColumn || col * itemsPerColumn + row + 1 >= actions.length) {
                         focusedIndex = (col == 0) ? resetIdx : backIdx;
                     } else {
-                        focusedIndex = col * itemsPerColumn + row + 1;
+                        focusedIndex = (col * itemsPerColumn + row + 1) * SLOTS + slot;
                     }
                 }
                 playUiClick();
             }
-            case LEFT, RIGHT, TAB -> {
+            case LEFT, A, GP_DPAD_LEFT, GP_LS_LEFT -> {
                 if (focusedIndex == resetIdx) {
                     focusedIndex = backIdx;
                 } else if (focusedIndex == backIdx) {
                     focusedIndex = resetIdx;
                 } else {
-                    int col = focusedIndex / itemsPerColumn;
-                    int row = focusedIndex % itemsPerColumn;
-                    int targetCol = 1 - col;
-                    int target = targetCol * itemsPerColumn + row;
-                    focusedIndex = Math.min(target, actions.length - 1);
+                    int actionIdx = focusedIndex / SLOTS;
+                    int slot = focusedIndex % SLOTS;
+                    int col = actionIdx / itemsPerColumn;
+                    int row = actionIdx % itemsPerColumn;
+                    if (slot > 0) {
+                        focusedIndex = actionIdx * SLOTS + (slot - 1);
+                    } else {
+                        int targetCol = 1 - col;
+                        int targetAction = Math.min(targetCol * itemsPerColumn + row, actions.length - 1);
+                        focusedIndex = targetAction * SLOTS + (SLOTS - 1);
+                    }
                 }
                 playUiClick();
             }
-            case ENTER, SPACE -> activateFocusedItem();
+            case RIGHT, D, TAB, GP_DPAD_RIGHT, GP_LS_RIGHT -> {
+                if (focusedIndex == resetIdx) {
+                    focusedIndex = backIdx;
+                } else if (focusedIndex == backIdx) {
+                    focusedIndex = resetIdx;
+                } else {
+                    int actionIdx = focusedIndex / SLOTS;
+                    int slot = focusedIndex % SLOTS;
+                    int col = actionIdx / itemsPerColumn;
+                    int row = actionIdx % itemsPerColumn;
+                    if (slot + 1 < SLOTS) {
+                        focusedIndex = actionIdx * SLOTS + (slot + 1);
+                    } else {
+                        int targetCol = 1 - col;
+                        int targetAction = Math.min(targetCol * itemsPerColumn + row, actions.length - 1);
+                        focusedIndex = targetAction * SLOTS;
+                    }
+                }
+                playUiClick();
+            }
+            case ENTER, SPACE, GP_A -> activateFocusedItem();
             default -> {}
         }
     }
@@ -227,35 +326,48 @@ public final class KeyConfigScreen implements Screen {
         if (isListening()) return;
 
         for (int i = 0; i < actions.length; i++) {
-            if (Sdl3UiRenderer.hitTest(vx, vy, rowX[i], rowY[i], rowW, rowH)) {
-                focusedIndex = i;
-                return;
+            for (int s = 0; s < SLOTS; s++) {
+                if (Sdl3UiRenderer.hitTest(vx, vy, badgeX[i][s], badgeY[i][s], badgeW, badgeH)) {
+                    focusedIndex = i * SLOTS + s;
+                    return;
+                }
             }
         }
+
+        int resetIdx = actions.length * SLOTS;
         if (Sdl3UiRenderer.hitTest(vx, vy, resetBtnX, resetBtnY, resetBtnW, resetBtnH)) {
-            focusedIndex = actions.length;
+            focusedIndex = resetIdx;
         } else if (Sdl3UiRenderer.hitTest(vx, vy, backBtnX, backBtnY, backBtnW, backBtnH)) {
-            focusedIndex = actions.length + 1;
+            focusedIndex = resetIdx + 1;
         }
     }
 
     @Override
     public void onMouseDown(float vx, float vy, int button) {
-        if (button != 1) return;
-
         if (isListening()) {
-            // Clicking outside cancels active key capture
+            // Clicking anywhere cancels active input capture
             listeningAction = null;
+            listeningSlot = -1;
             return;
         }
 
         for (int i = 0; i < actions.length; i++) {
-            if (Sdl3UiRenderer.hitTest(vx, vy, rowX[i], rowY[i], rowW, rowH)) {
-                focusedIndex = i;
-                startListening(actions[i]);
-                return;
+            for (int s = 0; s < SLOTS; s++) {
+                if (Sdl3UiRenderer.hitTest(vx, vy, badgeX[i][s], badgeY[i][s], badgeW, badgeH)) {
+                    focusedIndex = i * SLOTS + s;
+                    if (button == 1) {
+                        startListening(actions[i], s);
+                    } else if (button == 3) {
+                        // Right-click clears this binding slot
+                        bindingConfig.unbind(actions[i], s);
+                        playUiClick();
+                    }
+                    return;
+                }
             }
         }
+
+        if (button != 1) return;
 
         if (Sdl3UiRenderer.hitTest(vx, vy, resetBtnX, resetBtnY, resetBtnW, resetBtnH)) {
             resetDefaults();
@@ -265,28 +377,32 @@ public final class KeyConfigScreen implements Screen {
     }
 
     private void activateFocusedItem() {
-        if (focusedIndex < actions.length) {
-            startListening(actions[focusedIndex]);
-        } else if (focusedIndex == actions.length) {
+        int totalSlots = actions.length * SLOTS;
+        if (focusedIndex < totalSlots) {
+            startListening(actions[focusedIndex / SLOTS], focusedIndex % SLOTS);
+        } else if (focusedIndex == totalSlots) {
             resetDefaults();
         } else {
             exitScreen();
         }
     }
 
-    private void startListening(InputAction action) {
+    private void startListening(InputAction action, int slot) {
         listeningAction = action;
+        listeningSlot = slot;
         playUiClick();
     }
 
     private void resetDefaults() {
         listeningAction = null;
+        listeningSlot = -1;
         bindingConfig.resetToDefaults();
         playUiClick();
     }
 
     private void exitScreen() {
         listeningAction = null;
+        listeningSlot = -1;
         playUiClick();
         if (storageAdapter != null) {
             storageAdapter.saveKeybinds(bindingConfig);
@@ -308,12 +424,28 @@ public final class KeyConfigScreen implements Screen {
 
     private static String formatKeyName(GameKey key) {
         if (key == null || key == GameKey.UNKNOWN) return "NONE";
-        String name = key.name();
-        return name.startsWith("DIGIT") ? name.substring(5) : name;
+        return switch (key) {
+            case LEFT_BRACKET -> "[";
+            case RIGHT_BRACKET -> "]";
+            case BACKSLASH -> "\\";
+            case SEMICOLON -> ";";
+            case QUOTE -> "'";
+            case GRAVE -> "`";
+            case COMMA -> ",";
+            case PERIOD -> ".";
+            case SLASH -> "/";
+            case BACKSPACE -> "BKSP";
+            case PAGE_UP -> "PG UP";
+            case PAGE_DOWN -> "PG DN";
+            case CAPS_LOCK -> "CAPS";
+            case PRINT_SCREEN -> "PRTSC";
+            case SCROLL_LOCK -> "SCRLK";
+            default -> key.getDisplayLabel();
+        };
     }
 
     public boolean isListening() {
-        return listeningAction != null;
+        return listeningAction != null && listeningSlot >= 0;
     }
 
     private static void drawFittedText(Sdl3UiRenderer ui,
@@ -324,8 +456,15 @@ public final class KeyConfigScreen implements Screen {
                                        float maxFontPx,
                                        int rgba,
                                        Align align) {
-        float rawW = ui.measureTextWidth(text, maxFontPx);
-        float fontPx = (rawW <= maxWidth) ? maxFontPx : Math.max(9f, maxFontPx * (maxWidth / rawW));
+        if (text == null || text.isEmpty()) return;
+        // Guard against both proportional measureTextWidth and 1:1 SDL_RenderDebugText glyph width
+        float measuredW = ui.measureTextWidth(text, maxFontPx);
+        float debugGlyphW = text.length() * maxFontPx;
+        float rawW = Math.max(measuredW, debugGlyphW);
+
+        float fontPx = (rawW <= maxWidth)
+                ? maxFontPx
+                : Math.max(5.5f, maxFontPx * (maxWidth / rawW));
         ui.drawText(text, vx, centerY - fontPx * 0.5f, fontPx, rgba, align);
     }
 

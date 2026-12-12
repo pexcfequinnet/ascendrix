@@ -7,6 +7,7 @@ import org.example.ascendrix.core.input.KeyBindingConfig.InputAction;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
 import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.mode.ModeRuleset;
+import org.example.ascendrix.core.mode.OverdriveRuleset;
 import org.example.ascendrix.core.replay.ReplayData;
 import org.example.ascendrix.core.replay.ReplayPlayer;
 import org.example.ascendrix.core.replay.ReplayRecorder;
@@ -541,7 +542,6 @@ public final class GameScreen implements Screen {
 
     private void syncAudioState() {
         if (audioManager == null) return;
-
         GamePhase phase = session.getPhase();
         if (phase.isTerminal()) {
             if (!terminalAudioPlayed) {
@@ -549,6 +549,7 @@ public final class GameScreen implements Screen {
                 audioManager.stopBgm();
                 audioManager.playSe(session.isCleared() ? SoundEffect.MODE_CLEAR : SoundEffect.GAME_OVER);
             }
+
             return;
         }
 
@@ -557,13 +558,15 @@ public final class GameScreen implements Screen {
         }
 
         ModeRuleset ruleset = session.getRuleset();
+        int level = ruleset.getHUDState().getLevel();
+        int speedLevel = ruleset.getSpeedLevel();
+
         if (ruleset.isRollIntroAnimating()) {
             audioManager.stopBgm();
             return;
         }
 
-        int level = ruleset.getHUDState().getLevel();
-        int speedLevel = ruleset.getSpeedLevel();
+
         boolean rollActive = phase == GamePhase.ROLL || ruleset.isRollActive();
         audioManager.updateModeBgm(
                 mode,

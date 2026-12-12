@@ -1,4 +1,4 @@
-package org.example.ascendrix.core.input;
+package org.example.ascendrix.shell.nativebridge;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
@@ -10,12 +10,15 @@ import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
+import static org.example.ascendrix.shell.nativebridge.Sdl3Native.SDL_GetPointerProperty;
+import static org.example.ascendrix.shell.nativebridge.Sdl3Native.SDL_GetWindowProperties;
+
 public final class RawInputHandler {
 
     private RawInputHandler() {}
 
     /**
-     * Optional early-startup hint so Linux toolkits skip IBus/Fcitx IM initialization.
+     * Call BEFORE SDL_Init() so Linux toolkits/X11/Wayland skip IBus/Fcitx IM initialization.
      */
     public static void disableLinuxImeEnvironment() {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
@@ -45,9 +48,9 @@ public final class RawInputHandler {
     }
 
     /**
-     * Detaches the Windows IME context from the active foreground window handle.
+     * Detaches the Windows IMM32 IME context directly from the SDL3 window's Win32 HWND.
      */
-    public static void disableActiveWindowIme() {
+    public static void disableWindowsWindowIme(MemorySegment sdlWindow) {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (!os.contains("win")) return;
 
@@ -65,11 +68,30 @@ public final class RawInputHandler {
                     FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS)
             );
 
-            MemorySegment hwnd = (MemorySegment) getActiveWindow.invokeExact();
+            MemorySegment hwnd = resolveWin32Hwnd(sdlWindow);
+            if (hwnd == null || hwnd.equals(MemorySegment.NULL)) {
+                hwnd = (MemorySegment) getActiveWindow.invokeExact();
+            }
+
             if (hwnd != null && !hwnd.equals(MemorySegment.NULL)) {
                 MemorySegment ignored = (MemorySegment) immAssociateContext.invokeExact(hwnd, MemorySegment.NULL);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    private static MemorySegment resolveWin32Hwnd(MemorySegment sdlWindow) {
+        if (sdlWindow == null || sdlWindow.equals(MemorySegment.NULL)) {
+            return MemorySegment.NULL;
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            int propsId = (int) SDL_GetWindowProperties.invokeExact(sdlWindow);
+            if (propsId == 0) return MemorySegment.NULL;
+
+            MemorySegment propName = arena.allocateFrom("SDL.window.win32.hwnd", StandardCharsets.UTF_8);
+            return (MemorySegment) SDL_GetPointerProperty.invokeExact(propsId, propName, MemorySegment.NULL);
+        } catch (Throwable ignored) {
+            return MemorySegment.NULL;
         }
     }
 }

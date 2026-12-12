@@ -12,7 +12,10 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.VarHandle;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.lang.foreign.MemoryLayout.PathElement.groupElement;
@@ -25,18 +28,28 @@ public final class Sdl3App {
             .toLowerCase(Locale.ROOT)
             .contains("win");
 
-    private static final VarHandle EV_TYPE    = SDL_EVENT_LAYOUT.varHandle(groupElement("type"));
-    private static final VarHandle KEY_SCAN   = SDL_EVENT_LAYOUT.varHandle(groupElement("key"), groupElement("scancode"));
-    private static final VarHandle KEY_DOWN   = SDL_EVENT_LAYOUT.varHandle(groupElement("key"), groupElement("down"));
-    private static final VarHandle KEY_REPEAT = SDL_EVENT_LAYOUT.varHandle(groupElement("key"), groupElement("repeat"));
-    private static final VarHandle TEXT_PTR   = SDL_EVENT_LAYOUT.varHandle(groupElement("text"), groupElement("text"));
-    private static final VarHandle MOTION_X   = SDL_EVENT_LAYOUT.varHandle(groupElement("motion"), groupElement("x"));
-    private static final VarHandle MOTION_Y   = SDL_EVENT_LAYOUT.varHandle(groupElement("motion"), groupElement("y"));
-    private static final VarHandle BTN_INDEX  = SDL_EVENT_LAYOUT.varHandle(groupElement("button"), groupElement("button"));
-    private static final VarHandle BTN_X      = SDL_EVENT_LAYOUT.varHandle(groupElement("button"), groupElement("x"));
-    private static final VarHandle BTN_Y      = SDL_EVENT_LAYOUT.varHandle(groupElement("button"), groupElement("y"));
+    private static final VarHandle EV_TYPE      = SDL_EVENT_LAYOUT.varHandle(groupElement("type"));
+    private static final VarHandle KEY_SCAN     = SDL_EVENT_LAYOUT.varHandle(groupElement("key"), groupElement("scancode"));
+    private static final VarHandle KEY_DOWN     = SDL_EVENT_LAYOUT.varHandle(groupElement("key"), groupElement("down"));
+    private static final VarHandle KEY_REPEAT   = SDL_EVENT_LAYOUT.varHandle(groupElement("key"), groupElement("repeat"));
+    private static final VarHandle TEXT_PTR     = SDL_EVENT_LAYOUT.varHandle(groupElement("text"), groupElement("text"));
+    private static final VarHandle MOTION_X     = SDL_EVENT_LAYOUT.varHandle(groupElement("motion"), groupElement("x"));
+    private static final VarHandle MOTION_Y     = SDL_EVENT_LAYOUT.varHandle(groupElement("motion"), groupElement("y"));
+    private static final VarHandle BTN_INDEX    = SDL_EVENT_LAYOUT.varHandle(groupElement("button"), groupElement("button"));
+    private static final VarHandle BTN_X        = SDL_EVENT_LAYOUT.varHandle(groupElement("button"), groupElement("x"));
+    private static final VarHandle BTN_Y        = SDL_EVENT_LAYOUT.varHandle(groupElement("button"), groupElement("y"));
+
+    // Gamepad VarHandles
+    private static final VarHandle GP_DEV_WHICH = SDL_EVENT_LAYOUT.varHandle(groupElement("gdevice"), groupElement("which"));
+    private static final VarHandle GP_BTN_INDEX = SDL_EVENT_LAYOUT.varHandle(groupElement("gbutton"), groupElement("button"));
+    private static final VarHandle GP_BTN_DOWN  = SDL_EVENT_LAYOUT.varHandle(groupElement("gbutton"), groupElement("down"));
+    private static final VarHandle GP_AXIS_IDX  = SDL_EVENT_LAYOUT.varHandle(groupElement("gaxis"), groupElement("axis"));
+    private static final VarHandle GP_AXIS_VAL  = SDL_EVENT_LAYOUT.varHandle(groupElement("gaxis"), groupElement("value"));
 
     public void run() throws Throwable {
+        // 0. Suppress Linux IBus/Fcitx IM initialization BEFORE SDL_Init
+        RawInputHandler.disableLinuxImeEnvironment();
+
         // 1. Load saved profile & graphics backend preference BEFORE SDL_Init
         StorageAdapter storageAdapter = new StorageAdapter();
         PlayerProfile playerProfile = storageAdapter.loadProfile();
@@ -58,8 +71,10 @@ public final class Sdl3App {
                 setHint(arena, "SDL_RENDER_DRIVER", renderHint);
             }
 
-            // 3. Initialize SDL3 & create window
-            if (!(boolean) SDL_Init.invokeExact(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+            setHint(arena, "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0");
+
+            // 3. Initialize SDL3 (including Gamepad subsystem) & create window
+            if (!(boolean) SDL_Init.invokeExact(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
                 throw new IllegalStateException("SDL_Init failed: " + lastError());
             }
 
@@ -75,6 +90,7 @@ public final class Sdl3App {
             }
 
             boolean ignoredIme = (boolean) SDL_StopTextInput.invokeExact(window);
+            RawInputHandler.disableWindowsWindowIme(window);
 
             // 4. Create 2D hardware renderer using explicit driver name, falling back to default
             MemorySegment renderer = MemorySegment.NULL;
@@ -95,8 +111,9 @@ public final class Sdl3App {
                 throw new IllegalStateException("SDL_CreateRenderer failed: " + lastError());
             }
 
-            // 5. Show window, present initial frame, and sync compositor state
+            // 5. Show window, re-verify Win32 IME detachment, present initial frame, and sync
             boolean ignoredShow = (boolean) SDL_ShowWindow.invokeExact(window);
+            RawInputHandler.disableWindowsWindowIme(window);
             boolean ignoredClear = (boolean) SDL_RenderClear.invokeExact(renderer);
             boolean ignoredFirstPresent = (boolean) SDL_RenderPresent.invokeExact(renderer);
             boolean ignoredSync = (boolean) SDL_SyncWindow.invokeExact(window);
@@ -124,6 +141,11 @@ public final class Sdl3App {
             );
             screenManager.showMenu();
 
+            // Active gamepad handles & per-axis edge state
+            Map<Integer, MemorySegment> openGamepads = new HashMap<>();
+            GameKey[] activeAxisKeys = new GameKey[6];
+            Arrays.fill(activeAxisKeys, GameKey.UNKNOWN);
+
             MemorySegment eventBuf = arena.allocate(SDL_EVENT_LAYOUT);
             MemorySegment outW = arena.allocate(JAVA_INT);
             MemorySegment outH = arena.allocate(JAVA_INT);
@@ -139,7 +161,10 @@ public final class Sdl3App {
 
                     if (type == SDL_EVENT_QUIT) {
                         running.set(false);
+                    } else if (type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+                        RawInputHandler.disableWindowsWindowIme(window);
                     } else if (type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+                        Arrays.fill(activeAxisKeys, GameKey.UNKNOWN);
                         screenManager.getInputController().resetState();
                         if (active != null) {
                             active.onFocusLost();
@@ -157,6 +182,55 @@ public final class Sdl3App {
                                 active.onKeyDown(key, repeat);
                             } else {
                                 active.onKeyUp(key);
+                            }
+                        }
+                    } else if (type == SDL_EVENT_GAMEPAD_ADDED) {
+                        int instanceId = (int) GP_DEV_WHICH.get(eventBuf, 0L);
+                        if (!openGamepads.containsKey(instanceId)) {
+                            MemorySegment pad = (MemorySegment) SDL_OpenGamepad.invokeExact(instanceId);
+                            if (!pad.equals(MemorySegment.NULL)) {
+                                openGamepads.put(instanceId, pad);
+                                MemorySegment namePtr = (MemorySegment) SDL_GetGamepadName.invokeExact(pad);
+                                String padName = namePtr.equals(MemorySegment.NULL)
+                                        ? "Unknown Gamepad"
+                                        : namePtr.reinterpret(128).getString(0);
+                                System.out.println("[Ascendrix] Gamepad connected (id=" + instanceId + "): " + padName);
+                            }
+                        }
+                    } else if (type == SDL_EVENT_GAMEPAD_REMOVED) {
+                        int instanceId = (int) GP_DEV_WHICH.get(eventBuf, 0L);
+                        MemorySegment pad = openGamepads.remove(instanceId);
+                        if (pad != null && !pad.equals(MemorySegment.NULL)) {
+                            SDL_CloseGamepad.invokeExact(pad);
+                            System.out.println("[Ascendrix] Gamepad disconnected (id=" + instanceId + ")");
+                        }
+                        Arrays.fill(activeAxisKeys, GameKey.UNKNOWN);
+                        screenManager.getInputController().resetState();
+                    } else if (type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+                        int button = Byte.toUnsignedInt((byte) GP_BTN_INDEX.get(eventBuf, 0L));
+                        boolean down = (boolean) GP_BTN_DOWN.get(eventBuf, 0L);
+                        GameKey key = GameKey.fromSdlGamepadButton(button);
+                        if (active != null && key != GameKey.UNKNOWN) {
+                            if (down) {
+                                active.onKeyDown(key, false);
+                            } else {
+                                active.onKeyUp(key);
+                            }
+                        }
+                    } else if (type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+                        int axis = Byte.toUnsignedInt((byte) GP_AXIS_IDX.get(eventBuf, 0L));
+                        short value = (short) GP_AXIS_VAL.get(eventBuf, 0L);
+                        if (axis < activeAxisKeys.length) {
+                            GameKey next = GameKey.fromSdlGamepadAxis(axis, value, GameKey.DEFAULT_AXIS_DEADZONE);
+                            GameKey prev = activeAxisKeys[axis];
+                            if (prev != next) {
+                                if (prev != GameKey.UNKNOWN && active != null) {
+                                    active.onKeyUp(prev);
+                                }
+                                activeAxisKeys[axis] = next;
+                                if (next != GameKey.UNKNOWN && active != null) {
+                                    active.onKeyDown(next, false);
+                                }
                             }
                         }
                     } else if (type == SDL_EVENT_TEXT_INPUT && active != null) {
@@ -215,6 +289,13 @@ public final class Sdl3App {
                 // Yield 4ms (~250 FPS cap) so X11/Wayland compositors can flush frames cleanly
                 SDL_Delay.invokeExact(4);
             }
+
+            for (MemorySegment pad : openGamepads.values()) {
+                if (pad != null && !pad.equals(MemorySegment.NULL)) {
+                    SDL_CloseGamepad.invokeExact(pad);
+                }
+            }
+            openGamepads.clear();
 
             if (screenManager.getAudioManager() != null) {
                 screenManager.getAudioManager().shutdown();

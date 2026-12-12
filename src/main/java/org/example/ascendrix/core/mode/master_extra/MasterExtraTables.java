@@ -63,22 +63,22 @@ public final class MasterExtraTables {
     /* ========================== 15-SECTION + ROLL HANDLING TABLE ========================== */
 
     private static final HandlingEntry[] HANDLING_TABLE = {
-            new HandlingEntry(0,  framesToNs(8.0), framesToNs(1.00)), // 000-099
-            new HandlingEntry(1,  framesToNs(8.0), framesToNs(0.90)), // 100-199
-            new HandlingEntry(2,  framesToNs(8.0), framesToNs(0.85)), // 200-299
-            new HandlingEntry(3,  framesToNs(8.0), framesToNs(0.75)), // 300-399
-            new HandlingEntry(4,  framesToNs(8.0), framesToNs(0.65)), // 400-499
-            new HandlingEntry(5,  framesToNs(5.0), framesToNs(0.55)), // 500-599
-            new HandlingEntry(6,  framesToNs(5.0), framesToNs(0.50)), // 600-699
-            new HandlingEntry(7,  framesToNs(5.0), framesToNs(0.50)), // 700-799
-            new HandlingEntry(8,  framesToNs(5.0), framesToNs(0.45)), // 800-899
-            new HandlingEntry(9,  framesToNs(5.0), framesToNs(0.40)), // 900-999
-            new HandlingEntry(10, framesToNs(5.0), framesToNs(0.35)), // 1000-1099
-            new HandlingEntry(11, framesToNs(4.0), framesToNs(0.30)), // 1100-1199
-            new HandlingEntry(12, framesToNs(4.0), framesToNs(0.25)), // 1200-1299
-            new HandlingEntry(13, framesToNs(4.0), framesToNs(0.25)), // 1300-1399
-            new HandlingEntry(14, framesToNs(4.0), framesToNs(0.25)), // 1400-1499
-            new HandlingEntry(15, framesToNs(4.0), framesToNs(0.25))  // 1500+ (Roll)
+            new HandlingEntry(0,  framesToNs(7.50), framesToNs(2.00)), // 000-099
+            new HandlingEntry(1,  framesToNs(7.25), framesToNs(1.90)), // 100-199
+            new HandlingEntry(2,  framesToNs(7.00), framesToNs(1.80)), // 200-299
+            new HandlingEntry(3,  framesToNs(6.75), framesToNs(1.70)), // 300-399
+            new HandlingEntry(4,  framesToNs(6.50), framesToNs(1.60)), // 400-499
+            new HandlingEntry(5,  framesToNs(6.25), framesToNs(1.50)), // 500-599
+            new HandlingEntry(6,  framesToNs(6.00), framesToNs(1.40)), // 600-699
+            new HandlingEntry(7,  framesToNs(5.75), framesToNs(1.35)), // 700-799
+            new HandlingEntry(8,  framesToNs(5.50), framesToNs(1.30)), // 800-899
+            new HandlingEntry(9,  framesToNs(5.25), framesToNs(1.25)), // 900-999
+            new HandlingEntry(10, framesToNs(5.00), framesToNs(1.20)), // 1000-1099
+            new HandlingEntry(11, framesToNs(4.75), framesToNs(1.15)), // 1100-1199
+            new HandlingEntry(12, framesToNs(4.50), framesToNs(1.10)), // 1200-1299
+            new HandlingEntry(13, framesToNs(4.25), framesToNs(1.05)), // 1300-1399
+            new HandlingEntry(14, framesToNs(4.00), framesToNs(1.00)), // 1400-1499
+            new HandlingEntry(15, framesToNs(4.00), framesToNs(1.00))  // 1500+ (Roll)
     };
 
     public static void applySectionHandling(HandlingConfig config, int sectionIdx) {

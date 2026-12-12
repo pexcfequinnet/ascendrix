@@ -18,9 +18,6 @@ public class GameTimer {
         }
     }
 
-    public void pause() {
-        pause(System.nanoTime());
-    }
 
     public void pause(long nowNs) {
         if (running) {
@@ -65,16 +62,8 @@ public class GameTimer {
         return getElapsedNs(nowNs) / 1_000_000L;
     }
 
-    // For Master + Overdrive checkpoints & grading
-    public double getElapsedSeconds() {
-        return getElapsedNs() / 1_000_000_000.0;
-    }
-
     public double getElapsedSeconds(long nowNs) {
         return getElapsedNs(nowNs) / 1_000_000_000.0;
     }
 
-    public boolean isRunning() {
-        return running;
-    }
 }

@@ -23,7 +23,7 @@ public class FadeMap {
     private long lastFadeTime = -1L;
     private long boardFadeCompleteTime = -1L;
     private long currentFrameTime = -1L;
-
+    private RollPhase pendingRollPhase = RollPhase.NORMAL;
     // TODO: FIND A WAY TO RECORD PIECES, THEN FADE BOTTOM UP
     /* ========================== NON-WIPING FADING ========================== */
 
@@ -49,9 +49,6 @@ public class FadeMap {
     public void updateFrameTime(long now) {
         this.currentFrameTime = now;
     }
-    public void setFadeTiming(long fadingDelayNs, long fadingDurationNs) {
-        setFadingTimingNs(fadingDelayNs, fadingDurationNs);
-    }
 
     public void setFadingTimingNs(long fadingDelayNs, long fadingDurationNs) {
         this.customFadingDelayNs = Math.max(0L, fadingDelayNs);
@@ -61,16 +58,16 @@ public class FadeMap {
     /* ========================== BOARD WIPE FADE ========================== */
 
     public void triggerBoardFade(int totalRows, RollPhase currentPhase, long now) {
-        this.phase = (currentPhase != null) ? currentPhase : RollPhase.NORMAL;
+        this.pendingRollPhase = (currentPhase != null) ? currentPhase : RollPhase.NORMAL;
+        this.phase = RollPhase.NORMAL; // Reveal existing blocks while wiping bottom-to-top
         this.fadingBoard = true;
         this.fadeRow = totalRows - 1;
         this.lastFadeTime = now;
+        this.boardFadeCompleteTime = -1L; // Forces getAlpha(x, y) to return 1.0 during wipe
         this.customFadingDelayNs = FADING_DELAY_NS;
         this.customFadingDurationNs = FADING_DURATION_NS;
         clearSpawnTimes();
     }
-
-
 
     public void updateBoardFade(long now, TetrominoType[][] board) {
         this.currentFrameTime = now;
@@ -88,7 +85,8 @@ public class FadeMap {
 
         if (fadeRow < 0) {
             fadingBoard = false;
-            boardFadeCompleteTime = now; // Roll phase visibility rules start here
+            this.phase = pendingRollPhase; // Activate INVISIBLE / FADING only AFTER board is wiped
+            boardFadeCompleteTime = now;
         }
     }
 

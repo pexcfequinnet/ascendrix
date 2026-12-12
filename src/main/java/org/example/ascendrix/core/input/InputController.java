@@ -5,6 +5,8 @@ import org.example.ascendrix.core.input.KeyBindingConfig.InputAction;
 import org.example.ascendrix.core.mechanics.rotation.RotationDirection;
 import org.example.ascendrix.core.state.GameSession;
 
+import java.util.Arrays;
+
 public class InputController {
 
     private final KeyBindingConfig bindingConfig;
@@ -24,6 +26,12 @@ public class InputController {
     private boolean rotate180;
     private boolean hardDrop;
     private boolean hold;
+
+    // Tracks active digital GameKey per SDL_GamepadAxis (0..5) to synthesize clean press/release edges
+    private final GameKey[] activeAxisKeys = {
+            GameKey.UNKNOWN, GameKey.UNKNOWN, GameKey.UNKNOWN,
+            GameKey.UNKNOWN, GameKey.UNKNOWN, GameKey.UNKNOWN
+    };
 
     public InputController(KeyBindingConfig bindingConfig, StorageAdapter storageAdapter) {
         this.bindingConfig = bindingConfig;
@@ -62,7 +70,23 @@ public class InputController {
         storageAdapter.saveKeybinds(bindingConfig);
     }
 
-    /* ========================== SDL3 RAW KEY EVENTS ========================== */
+    public void bindKey(InputAction action, int slot, GameKey newKey) {
+        if (action == null || newKey == null || newKey == GameKey.UNKNOWN) return;
+        bindingConfig.bind(action, slot, newKey);
+        storageAdapter.saveKeybinds(bindingConfig);
+    }
+
+    public void unbindKey(InputAction action, int slot) {
+        if (action == null) return;
+        bindingConfig.unbind(action, slot);
+        storageAdapter.saveKeybinds(bindingConfig);
+    }
+
+    public GameKey getKeyForAction(InputAction action, int slot) {
+        return bindingConfig.getKeyForAction(action, slot);
+    }
+
+    /* ========================== SDL3 RAW KEY & GAMEPAD EVENTS ========================== */
 
     public void onKeyDown(GameKey key, boolean isRepeat, long timestampNs) {
         if (isRepeat || key == null || key == GameKey.UNKNOWN) return;
@@ -82,6 +106,34 @@ public class InputController {
         InputAction action = bindingConfig.getActionForKey(key);
         if (action != null) {
             onActionUp(action);
+        }
+    }
+
+    public void onGamepadButton(int button, boolean pressed, long timestampNs) {
+        GameKey key = GameKey.fromSdlGamepadButton(button);
+        if (key == GameKey.UNKNOWN) return;
+
+        if (pressed) {
+            onKeyDown(key, false, timestampNs);
+        } else {
+            onKeyUp(key);
+        }
+    }
+
+    public void onGamepadAxis(int axis, short value, long timestampNs) {
+        if (axis < 0 || axis >= activeAxisKeys.length) return;
+
+        GameKey next = GameKey.fromSdlGamepadAxis(axis, value, GameKey.DEFAULT_AXIS_DEADZONE);
+        GameKey prev = activeAxisKeys[axis];
+
+        if (prev != next) {
+            if (prev != GameKey.UNKNOWN) {
+                onKeyUp(prev);
+            }
+            activeAxisKeys[axis] = next;
+            if (next != GameKey.UNKNOWN) {
+                onKeyDown(next, false, timestampNs);
+            }
         }
     }
 
@@ -236,6 +288,7 @@ public class InputController {
         hardDrop = false;
         hold = false;
         lastRotationHeld = RotationDirection.NONE;
+        Arrays.fill(activeAxisKeys, GameKey.UNKNOWN);
         if (inputBuffer != null) {
             inputBuffer.clearAll();
         }
