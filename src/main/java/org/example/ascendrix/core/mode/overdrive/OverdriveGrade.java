@@ -8,8 +8,8 @@ public enum OverdriveGrade {
     S16("S16"), S17("S17"), S18("S18"), S19("S19"), S20("S20"),
     S21("S21"), S22("S22"), S23("S23"), S24("S24"), S25("S25"),
     M("M"),
-    GM("GM"),
-    GM_S("GM-S");
+    GM("Grand Master"),
+    GM_S("Grand Master");
 
     public final String label;
 
@@ -29,5 +29,16 @@ public enum OverdriveGrade {
         OverdriveGrade[] values = values();
         int next = ordinal() + 1;
         return next < values.length ? values[next] : this;
+    }
+
+    public static OverdriveGrade fromLabel(String label) {
+        if (label == null || label.isBlank()) return G1;
+        String trimmed = label.trim();
+        for (OverdriveGrade grade : values()) {
+            if (grade.label.equalsIgnoreCase(trimmed)) {
+                return grade;
+            }
+        }
+        return G1;
     }
 }

@@ -174,10 +174,10 @@ public final class OverdriveTables {
     }
 
     private static final long[] SECTION_REGRET_SECONDS = {
-            49, 47, 45, 43, 41, // 0-4   (000-499)   -> sum = 225s
-            49, 47, 45, 43, 41, // 5-9   (500-999)   -> sum = 225s
-            27, 26, 25, 24, 23, // 10-14 (1000-1499) -> sum = 125s
-            22, 21, 20, 19, 18, // 15-19 (1500-1999) -> sum = 100s
+            56, 54, 52, 51, 49, // 0-4   (000-499)   -> sum = 262s (1.75x Torikan pace)
+            56, 54, 53, 51, 49, // 5-9   (500-999)   -> sum = 263s (525s cum = exact 1.75x 300s)
+            30, 29, 28, 26, 24, // 10-14 (1000-1499) -> sum = 112s (~112.5s = 1.5x 75s pace)
+            -1, -1, -1, -1, -1, // 15-19 (1500-1999) -> No regret limit
             -1, -1, -1, -1, -1  // 20-24 (2000-2499) -> No regret limit
     };
 
@@ -219,7 +219,6 @@ public final class OverdriveTables {
         }
         return result;
     }
-
     public static double getRegretLimitSeconds(int sectionIndex) {
         if (sectionIndex < 0 || sectionIndex >= SECTION_REGRET_SECONDS.length) {
             return -1.0;

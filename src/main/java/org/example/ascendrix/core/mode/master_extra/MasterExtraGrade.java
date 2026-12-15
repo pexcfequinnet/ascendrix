@@ -3,6 +3,7 @@ package org.example.ascendrix.core.mode.master_extra;
 import org.example.ascendrix.core.mode.RollPhase;
 
 public enum MasterExtraGrade implements RollPhase.GradeScale {
+    G1("1",    1.0),
     S1("S1",   1.0),
     S2("S2",   1.0),
     S3("S3",   1.0),
@@ -18,7 +19,8 @@ public enum MasterExtraGrade implements RollPhase.GradeScale {
     S13("S13", 1.0),
     S14("S14", 1.0),
     S15("S15", 1.0),
-    GM("Grand Master", 0.0);
+    GM("Grand Master", 0.0),
+    GM_S("GM-S", 0.0);
 
     public final String label;
     public final double threshold;
@@ -39,15 +41,34 @@ public enum MasterExtraGrade implements RollPhase.GradeScale {
     }
 
     public boolean isGrandMaster() {
-        return this == GM;
+        return this == GM || this == GM_S;
     }
 
     public MasterExtraGrade nextSectionGrade() {
         int nextIdx = ordinal() + 1;
-        // Cap section promotions at S15; GM is reserved for clearing the Credit Roll
+        // Cap section promotions at S15; GM / GM-S are reserved for surviving the Credit Roll
         if (nextIdx >= GM.ordinal()) {
             return S15;
         }
         return values()[nextIdx];
+    }
+
+    public MasterExtraGrade previousGrade() {
+        int prevIdx = Math.max(0, ordinal() - 1);
+        return values()[prevIdx];
+    }
+
+    public static MasterExtraGrade fromLabel(String label) {
+        if (label == null || label.isBlank()) return G1;
+        String trimmed = label.trim();
+        if (trimmed.equalsIgnoreCase("GM-S") || trimmed.equalsIgnoreCase("GM_S")) return GM_S;
+        if (trimmed.equalsIgnoreCase("GM")) return GM;
+        if (trimmed.equalsIgnoreCase("G1")) return G1;
+        for (MasterExtraGrade grade : values()) {
+            if (grade.label.equalsIgnoreCase(trimmed)) {
+                return grade;
+            }
+        }
+        return G1;
     }
 }

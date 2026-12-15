@@ -30,6 +30,8 @@ public class OverdriveRuleset extends BaseModeRuleset {
     public static final long TORIKAN_2000_MS = 450_000L;
     public static final long GM_CLEAR_MAX_MS = 510_000L;
     public static final long GOLD_GM_CLEAR_MAX_MS = 420_000L;
+    private static final int COOL_SECTION_START = 10;
+    private static final int COOL_SECTION_END = 14;
     public static final int ROLL_LOCK_RESET_LIMIT = 6;
 
     private static final int NORMAL_LOCK_RESET_LIMIT = 15;
@@ -47,6 +49,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
     private int level = 0;
     private int currentSection = 0;
     private long sectionStartTimeNs = -1L;
+    private long coolDisplayTime = -1L;
     private long regretDisplayTime = -1L;
     private int lastCueSection = -1;
 
@@ -220,7 +223,6 @@ public class OverdriveRuleset extends BaseModeRuleset {
     /* ========================== SECTIONS, TORIKAN & ROLL ========================== */
 
     private void checkSectionTransition(long now, GameSession session) {
-        // 1. x99 warning cue (fires only if level lands on 099, 199, ..., 2499—skipped if jumped over)
         if (currentSection < SECTION_COUNT
                 && level % 100 == 99
                 && lastCueSection < currentSection) {
@@ -230,7 +232,6 @@ public class OverdriveRuleset extends BaseModeRuleset {
             }
         }
 
-        // 2. Section boundary transition (000 -> 100 -> ... -> 2500)
         int newSection = OverdriveTables.getSectionIndex(level);
         if (newSection <= currentSection) return;
 
@@ -241,14 +242,25 @@ public class OverdriveRuleset extends BaseModeRuleset {
             OverdriveSectionTracker.SectionResult result =
                     sectionTracker.evaluate(sec, sectionTimeSec, gradeTracker);
             boolean isRegret = (result == OverdriveSectionTracker.SectionResult.REGRET);
+            boolean isCool = !isRegret && sec >= COOL_SECTION_START && sec <= COOL_SECTION_END;
+
             if (isRegret) {
                 regretDisplayTime = now;
+                coolDisplayTime = -1L;
+            } else if (isCool) {
+                coolDisplayTime = now;
+                regretDisplayTime = -1L;
             }
+
             if (session != null) {
-                session.emitSoundCue(isRegret
-                        ? GameSession.SoundCue.REGRET
-                        : GameSession.SoundCue.SECTION_CLEAR);
+                session.emitSoundCue(GameSession.SoundCue.SECTION_CLEAR);
+                if (isRegret) {
+                    session.emitSoundCue(GameSession.SoundCue.REGRET);
+                } else if (isCool) {
+                    session.emitSoundCue(GameSession.SoundCue.COOL);
+                }
             }
+
             sectionStartTimeNs = now;
         }
 
@@ -333,6 +345,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
         this.rollStartTimeNs = now;
         this.rollPhase = RollPhase.INVISIBLE;
 
+        gradeTracker.onRollStarted();
         garbageSpawner.reset();
         applySectionPhysics(OverdriveTables.getSectionIndex(MAX_LEVEL));
 
@@ -368,6 +381,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
         hudState.updateStats(displayLevel, sectionEnd, gradeTracker.getDisplayGrade(), elapsedMs);
         hudState.setRollActive(isRollActive());
         hudState.setRollCleared(gradeTracker.isRollCleared());
+        hudState.setCoolAlpha(computeBannerAlpha(coolDisplayTime, now));
         hudState.setRegretAlpha(computeBannerAlpha(regretDisplayTime, now));
     }
 
@@ -432,6 +446,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
         currentSection = OverdriveTables.getSectionIndex(level);
         lastCueSection = currentSection - 1;
         sectionStartTimeNs = now;
+        coolDisplayTime = -1L;
         regretDisplayTime = -1L;
 
         torikan500Checked = level >= 500;
@@ -449,11 +464,17 @@ public class OverdriveRuleset extends BaseModeRuleset {
         garbageSpawner.reset();
         fadeMap.resetFadeStatus();
 
+        int completedSections = Math.min(currentSection, SECTION_COUNT);
+        for (int s = 0; s < completedSections; s++) {
+            sectionTracker.evaluate(s, 0.0, gradeTracker);
+        }
+
         if (level >= MAX_LEVEL) {
             rollTriggered = true;
             rollBoardAnimComplete = false;
             rollStartTimeNs = now;
             clear2500TimeMs = 0L;
+            gradeTracker.onRollStarted();
         }
 
         applySectionPhysics(currentSection);

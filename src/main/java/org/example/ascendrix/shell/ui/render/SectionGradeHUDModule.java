@@ -1,5 +1,8 @@
 package org.example.ascendrix.shell.ui.render;
 
+import org.example.ascendrix.core.mode.master.RollGrade;
+import org.example.ascendrix.core.mode.master_extra.MasterExtraGrade;
+import org.example.ascendrix.core.mode.overdrive.OverdriveGrade;
 import org.example.ascendrix.core.state.HUDState;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
 
@@ -33,8 +36,8 @@ public final class SectionGradeHUDModule {
                 ? 1.0f
                 : Math.clamp((float) (displayLevel - sectionStart) / sectionSpan, 0f, 1f);
 
-        // Header row: LEVEL on left, SEC / ROLL tag on right
-        String rightTag = hud.isRollActive() ? "ROLL" : ("SEC " + (sectionIndex + 1));
+        // Header row: LEVEL on left, SEC / CLEAR tag on right
+        String rightTag = hud.isRollActive() ? "CLEARED" : ("SEC " + (sectionIndex + 1));
         int rightTagColor = hud.isRollActive() ? ROLL_ACTIVE_BAR_COLOR : Sdl3UiRenderer.TEXT_SECONDARY;
 
         ui.drawText("LEVEL", BaseHUDRenderer.LEFT_INNER_X, topY, 11f,
@@ -75,6 +78,29 @@ public final class SectionGradeHUDModule {
     }
 
     /**
+     * Resolves the display color for a grade string directly from the mode grade enums.
+     */
+    public static int resolveGradeColor(String grade, boolean rollCleared) {
+        if (grade != null) {
+            String trimmed = grade.trim();
+            if (MasterExtraGrade.GM_S.label().equalsIgnoreCase(trimmed)
+                    || OverdriveGrade.GM_S.label().equalsIgnoreCase(trimmed)) {
+                return Sdl3UiRenderer.ACCENT_GOLD;
+            }
+            if (RollGrade.GM.label().equalsIgnoreCase(trimmed)
+                    || MasterExtraGrade.GM.label().equalsIgnoreCase(trimmed)
+                    || OverdriveGrade.GM.label().equalsIgnoreCase(trimmed)) {
+                return Sdl3UiRenderer.ACCENT_CYAN;
+            }
+        }
+        return rollCleared ? ROLL_CLEARED_GRADE_COLOR : Sdl3UiRenderer.TEXT_PRIMARY;
+    }
+
+    public static int resolveGradeColor(String grade) {
+        return resolveGradeColor(grade, false);
+    }
+
+    /**
      * Renders the centered GRADE block inside the unified card between the section divider
      * and the bottom timer divider.
      */
@@ -83,8 +109,10 @@ public final class SectionGradeHUDModule {
                                            float sectionTop,
                                            float sectionBottom) {
         String rawGrade = (hud.getGrade() != null) ? hud.getGrade() : "";
-        String displayGrade = "Grand Master".equalsIgnoreCase(rawGrade) ? "GM" : rawGrade;
-        int gradeColor = hud.isRollCleared() ? ROLL_CLEARED_GRADE_COLOR : Sdl3UiRenderer.TEXT_PRIMARY;
+        String displayGrade = RollGrade.GM.label().equalsIgnoreCase(rawGrade)
+                ? OverdriveGrade.GM.label()
+                : rawGrade;
+        int gradeColor = resolveGradeColor(displayGrade, hud.isRollCleared());
 
         float gradeFont = 26f;
         float blockH = 11f + 7f + gradeFont;

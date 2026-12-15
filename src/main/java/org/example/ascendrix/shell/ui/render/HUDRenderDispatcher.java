@@ -20,11 +20,15 @@ public class HUDRenderDispatcher {
     }
 
     public void render(Sdl3UiRenderer ui, ModeRuleset ruleset, GameTimer timer, long now) {
+        render(ui, ruleset, timer, now, false);
+    }
+
+    public void render(Sdl3UiRenderer ui, ModeRuleset ruleset, GameTimer timer, long now, boolean isReplay) {
         if (ruleset == null) return;
 
         ModeHUDRenderer renderer = renderers.get(ruleset.getMode());
         if (renderer != null) {
-            renderer.render(ui, ruleset, timer, now);
+            renderer.render(ui, ruleset, timer, now, isReplay);
         }
     }
 }

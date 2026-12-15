@@ -20,6 +20,11 @@ public class GameRenderer implements GameplayRenderer {
 
     @Override
     public void render(Sdl3UiRenderer ui, GameSession session, long nowNs) {
+        render(ui, session, nowNs, false);
+    }
+
+    @Override
+    public void render(Sdl3UiRenderer ui, GameSession session, long nowNs, boolean isReplay) {
         if (session == null) return;
 
         Board board = session.getBoard();
@@ -43,7 +48,7 @@ public class GameRenderer implements GameplayRenderer {
         overlayRenderer.renderHold(ui, session.getHoldPiece(), decolor);
 
         if (ruleset != null) {
-            hudDispatcher.render(ui, ruleset, session.getTimer(), nowNs);
+            hudDispatcher.render(ui, ruleset, session.getTimer(), nowNs, isReplay);
         }
 
         overlayRenderer.renderBanner(ui, session.getPhase(), session.getCountdown());

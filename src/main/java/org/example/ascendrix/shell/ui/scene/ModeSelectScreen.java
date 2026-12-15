@@ -388,4 +388,6 @@ public final class ModeSelectScreen implements Screen {
         drawFittedText(ui, label, vx + vw * 0.5f, vy + vh * 0.5f,
                 Math.max(10f, vw - 16f), maxFontPx, Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
     }
+
+
 }

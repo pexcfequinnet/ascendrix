@@ -130,6 +130,11 @@ public final class MasterExtraTables {
             46, 43,     // 500-699
             40, 38, 36  // 700-999 (1000+ has NO_REGRET_LIMIT)
     };
+    // Quad requirement for highest grade
+    public static int getRequiredQuadsForSection(int sectionStart) {
+        return (sectionStart >= 500 && sectionStart < 1000) ? 4 : 2;
+    }
+
 
     public static long getRegretLimit(int sectionStart) {
         int idx = sectionStart / 100;

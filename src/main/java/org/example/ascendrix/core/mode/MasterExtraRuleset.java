@@ -44,6 +44,7 @@ public class MasterExtraRuleset extends BaseModeRuleset {
     private int currentSpdLv = MasterExtraTables.getSpeedLevel(0);
     private int level = 0;
     private int lastSection = 0;
+    private int currentSectionQuads = 0;
     private long sectionStartTimeNs = 0L;
     private int lastCueSection = -1;
     private boolean timeLimitTriggered = false;
@@ -157,7 +158,9 @@ public class MasterExtraRuleset extends BaseModeRuleset {
                 syncHUDState(eventNow, elapsedMs);
                 return;
             }
-
+            if (!rollTriggered && lines == 4) {
+                currentSectionQuads++;
+            }
             checkSectionTransition(session, elapsedNs, eventNow);
             checkRollTransition(session, eventNow);
         }
@@ -207,7 +210,13 @@ public class MasterExtraRuleset extends BaseModeRuleset {
             int completedSectionStart = lastSection * 100;
             long sectionDurationNs = Math.max(0L, elapsedNs - sectionStartTimeNs);
 
-            boolean regret = gradeTracker.onSectionCompleted(completedSectionStart, sectionDurationNs);
+            boolean regret = gradeTracker.onSectionCompleted(
+                    completedSectionStart,
+                    sectionDurationNs,
+                    currentSectionQuads
+            );
+            currentSectionQuads = 0;
+
             if (regret) {
                 regretDisplayTime = now;
             }
@@ -320,8 +329,18 @@ public class MasterExtraRuleset extends BaseModeRuleset {
         rollTriggered = false;
         rollStartTime = -1L;
 
+        currentSectionQuads = 0;
         gradeTracker.reset();
         garbageSpawner.reset();
+
+        for (int s = 0; s < lastSection; s++) {
+            int sectionStart = s * 100;
+            gradeTracker.onSectionCompleted(
+                    sectionStart,
+                    0L,
+                    MasterExtraTables.getRequiredQuadsForSection(sectionStart)
+            );
+        }
 
         if (level >= MAX_LEVEL) {
             rollTriggered = true;

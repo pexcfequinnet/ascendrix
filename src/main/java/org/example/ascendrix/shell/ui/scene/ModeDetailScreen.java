@@ -10,6 +10,7 @@ import org.example.ascendrix.shell.audio.SoundEffect;
 import org.example.ascendrix.shell.ui.render.BaseHUDRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
+import org.example.ascendrix.shell.ui.render.SectionGradeHUDModule;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -144,7 +145,7 @@ public final class ModeDetailScreen implements Screen {
         float footerY = contentY + contentH + 24f;
         playBtnW = 240f;
         playBtnH = 48f;
-        backBtnW = 220f;
+        backBtnW = 250f;
         backBtnH = 48f;
         float btnGap = 24f;
         float totalFooterW = playBtnW + btnGap + backBtnW;
@@ -181,23 +182,20 @@ public final class ModeDetailScreen implements Screen {
         ui.strokeRect(x, y, w, h, 1.5f, Sdl3UiRenderer.BORDER_SUBTLE);
 
         float pad = 24f;
+        float innerW = w - pad * 2f;
         float curY = y + 20f;
 
         ui.drawText("CONFIGURATION", x + pad, curY, 15f, Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
         curY += 32f;
 
         if (mode == GameMode.SPRINT) {
-            curY = renderSprintHandlingControls(ui, x + pad, curY, w - pad * 2f, accent);
+            renderSprintHandlingControls(ui, x + pad, curY, innerW, accent);
         } else {
-            curY = renderFixedRulesetSpecs(ui, x + pad, curY, w - pad * 2f);
-        }
-
-        if (!isUnlocked && profile != null) {
-            renderUnlockRequirements(ui, x + pad, curY + 10f, w - pad * 2f);
+            renderFixedRulesetSpecs(ui, x + pad, curY, innerW);
         }
     }
 
-    private float renderFixedRulesetSpecs(Sdl3UiRenderer ui, float x, float y, float w) {
+    private void renderFixedRulesetSpecs(Sdl3UiRenderer ui, float x, float y, float w) {
         List<String[]> specs = new ArrayList<>();
         if (mode == GameMode.MASTER_EXTRA || mode == GameMode.OVERDRIVE) {
             specs.add(new String[]{"START LEVEL", "0"});
@@ -216,10 +214,9 @@ public final class ModeDetailScreen implements Screen {
             ui.drawText(pair[1], x + w - 14f, y + 11f, 14f, Sdl3UiRenderer.TEXT_PRIMARY, Align.RIGHT);
             y += rowH + 8f;
         }
-        return y;
     }
 
-    private float renderSprintHandlingControls(Sdl3UiRenderer ui, float x, float y, float w, int accent) {
+    private void renderSprintHandlingControls(Sdl3UiRenderer ui, float x, float y, float w, int accent) {
         // Target header pill
         ui.fillRect(x, y, w, 34f, 0x0F131CFF);
         ui.strokeRect(x, y, w, 34f, 1.0f, Sdl3UiRenderer.BORDER_SUBTLE);
@@ -302,8 +299,6 @@ public final class ModeDetailScreen implements Screen {
         boolean hoverReset = Sdl3UiRenderer.hitTest(mouseX, mouseY, resetBtnX, resetBtnY, resetBtnW, resetBtnH);
         ui.drawButton("RESET HANDLING DEFAULTS", resetBtnX, resetBtnY, resetBtnW, resetBtnH,
                 0x242D3DFF, hoverReset, focusedControl == 3);
-
-        return resetBtnY + resetBtnH;
     }
 
     private void drawMiniStepButton(Sdl3UiRenderer ui, String text, float x, float y, float w, float h, boolean hovered) {
@@ -312,48 +307,12 @@ public final class ModeDetailScreen implements Screen {
         ui.drawText(text, x + w * 0.5f, y + 5f, 15f, Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
     }
 
-    private void renderUnlockRequirements(Sdl3UiRenderer ui, float x, float y, float w) {
-        ui.fillRect(x, y, w, 1f, Sdl3UiRenderer.BORDER_SUBTLE);
-        y += 14f;
-        ui.drawText("UNLOCK REQUIREMENTS", x, y, 14f, 0xFB923CFF, Align.LEFT);
-        y += 24f;
 
-        if (mode == GameMode.MASTER_EXTRA) {
-            drawRequirementRow(ui, x, y, profile.isMaster10GM(),
-                    "Master 1.0: Achieve Grand Master");
-        } else if (mode == GameMode.OVERDRIVE) {
-            long bestSprint = profile.getBestSprintTimeMs();
-            boolean sprintMet = bestSprint <= PlayerProfile.OVERDRIVE_SPRINT_MAX_MS;
-            String sprintCurrent = (bestSprint == Long.MAX_VALUE)
-                    ? "None"
-                    : BaseHUDRenderer.formatTime(bestSprint);
-            String sprintTarget = BaseHUDRenderer.formatTime(PlayerProfile.OVERDRIVE_SPRINT_MAX_MS);
 
-            long bestMarathon = profile.getBestMarathonScore();
-            boolean marathonMet = bestMarathon >= PlayerProfile.OVERDRIVE_MARATHON_MIN_SCORE;
-
-            long bestUltra = profile.getBestUltraScore();
-            boolean ultraMet = bestUltra >= PlayerProfile.OVERDRIVE_ULTRA_MIN_SCORE;
-
-            y = drawRequirementRow(ui, x, y, sprintMet,
-                    String.format("Sprint <= %s (Best: %s)", sprintTarget, sprintCurrent));
-            y = drawRequirementRow(ui, x, y, marathonMet,
-                    String.format("Marathon >= %,d (Best: %,d)",
-                            PlayerProfile.OVERDRIVE_MARATHON_MIN_SCORE, bestMarathon));
-            y = drawRequirementRow(ui, x, y, ultraMet,
-                    String.format("Ultra >= %,d (Best: %,d)",
-                            PlayerProfile.OVERDRIVE_ULTRA_MIN_SCORE, bestUltra));
-            y = drawRequirementRow(ui, x, y, profile.isMaster10GM(),
-                    "Master 1.0: Achieve Grand Master");
-            drawRequirementRow(ui, x, y, profile.isMaster11GM(),
-                    "Master 1.1: Achieve Grand Master");
-        }
-    }
-
-    private float drawRequirementRow(Sdl3UiRenderer ui, float x, float y, boolean met, String text) {
+    private float drawRequirementRow(Sdl3UiRenderer ui, float x, float y, float maxWidth, boolean met, String text) {
         String prefix = met ? "[OK] " : "[  ] ";
         int color = met ? Sdl3UiRenderer.ACCENT_GREEN : Sdl3UiRenderer.TEXT_SECONDARY;
-        ui.drawText(prefix + text, x, y, 13f, color, Align.LEFT);
+        drawFittedText(ui, prefix + text, x, y + 7f, maxWidth, 13f, color, Align.LEFT);
         return y + 22f;
     }
 
@@ -376,14 +335,20 @@ public final class ModeDetailScreen implements Screen {
 
         if (topScores.isEmpty()) {
             float emptyH = 140f;
+            float boxCenterX = x + pad + rowW * 0.5f;
+            float innerTextW = rowW - 36f;
+
             ui.fillRect(x + pad, curY, rowW, emptyH, 0x0F131CFF);
             ui.strokeRect(x + pad, curY, rowW, emptyH, 1.0f, Sdl3UiRenderer.BORDER_SUBTLE);
-            ui.drawText("NO RECORDS YET", x + w * 0.5f, curY + 42f, 18f,
+
+            drawFittedText(ui, "NO RECORDS YET", boxCenterX, curY + 50f, innerTextW, 18f,
                     Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
-            ui.drawText(isUnlocked
+            drawFittedText(ui,
+                    isUnlocked
                             ? "Complete a run to claim the #1 spot."
                             : "Unlock this mode to record scores.",
-                    x + w * 0.5f, curY + 74f, 14f, Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
+                    boxCenterX, curY + 86f, innerTextW, 13f,
+                    Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
             return;
         }
 
@@ -408,23 +373,28 @@ public final class ModeDetailScreen implements Screen {
 
                 String primaryStat;
                 String secondaryStat;
+                int primaryColor;
                 switch (mode) {
                     case SPRINT -> {
                         primaryStat = timeStr;
-                        secondaryStat = String.format(java.util.Locale.US, "%.2f PPS", record.pps());
+                        secondaryStat = String.format(Locale.US, "%.2f PPS", record.pps());
+                        primaryColor = Sdl3UiRenderer.TEXT_PRIMARY;
                     }
                     case MARATHON, ULTRA -> {
-                        primaryStat = String.format(java.util.Locale.US, "%,d", record.score());
+                        primaryStat = String.format(Locale.US, "%,d", record.score());
                         secondaryStat = timeStr;
+                        primaryColor = Sdl3UiRenderer.TEXT_PRIMARY;
                     }
                     default -> { // MASTER, MASTER_EXTRA, OVERDRIVE
-                        primaryStat = record.grade();
+                        String rawGrade = record.grade();
+                        primaryStat = (rawGrade == null || rawGrade.isBlank()) ? "-" : rawGrade;
                         secondaryStat = timeStr;
+                        primaryColor = SectionGradeHUDModule.resolveGradeColor(rawGrade);
                     }
                 }
 
                 ui.drawText(primaryStat, x + pad + 62f, ry + 11f, 14f,
-                        Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
+                        primaryColor, Align.LEFT);
                 ui.drawText(secondaryStat, x + pad + rowW - 14f, ry + 11f, 14f,
                         Sdl3UiRenderer.ACCENT_CYAN, Align.RIGHT);
             } else {
@@ -612,6 +582,21 @@ public final class ModeDetailScreen implements Screen {
     }
 
     /* ========================== HELPERS ========================== */
+
+    private static void drawFittedText(Sdl3UiRenderer ui,
+                                       String text,
+                                       float vx,
+                                       float centerY,
+                                       float maxWidth,
+                                       float maxFontPx,
+                                       int rgba,
+                                       Align align) {
+        if (text == null || text.isEmpty()) return;
+        float safeW = Math.max(8f, maxWidth);
+        float rawW = ui.measureTextWidth(text, maxFontPx);
+        float fontPx = (rawW <= safeW) ? maxFontPx : Math.max(4f, maxFontPx * (safeW / rawW));
+        ui.drawText(text, vx, centerY - fontPx * 0.5f, fontPx, rgba, align);
+    }
 
     private void playUiClick() {
         if (audioManager != null) {

@@ -19,14 +19,19 @@ public class TgmHUDRenderer extends BaseHUDRenderer {
 
     @Override
     public void render(Sdl3UiRenderer ui, ModeRuleset ruleset, GameTimer timer, long now) {
+        render(ui, ruleset, timer, now, false);
+    }
+
+    @Override
+    public void render(Sdl3UiRenderer ui, ModeRuleset ruleset, GameTimer timer, long now, boolean isReplay) {
         HUDState hud = ruleset.getHUDState();
         if (hud == null) return;
 
         // 1. Upper-Left Panel: Action / Spin Clear Callout (below HOLD)
         renderTgmClearCallout(ui, hud, now);
 
-        // 2. Unified Bottom-Left Card: MODE TITLE + Stacked LEVEL/Section + TIME (Grade hidden)
-        float cardH = 216f;
+        // 2. Unified Bottom-Left Card (296f with live GRADE in replays; 216f with GRADE hidden in live play)
+        float cardH = isReplay ? 296f : 216f;
         float cardY = drawUnifiedCard(ui, cardH, accentColor);
 
         // Mode Header
@@ -34,14 +39,21 @@ public class TgmHUDRenderer extends BaseHUDRenderer {
         drawCardDivider(ui, cardY + 34f);
 
         // Stacked Section Indicator (Numerator / Bar / Denominator)
-        SectionGradeHUDModule.renderStackedSectionIndicator(
+        float gradeTop = SectionGradeHUDModule.renderStackedSectionIndicator(
                 ui, hud, maxLevel, accentColor, cardY + 42f
         );
+
+        // Replay-Exclusive Centered Grade Section
+        if (isReplay) {
+            float gradeBottom = BOARD_BOTTOM - TIMER_SECTION_H;
+            drawCardDivider(ui, gradeTop);
+            SectionGradeHUDModule.renderCenteredGrade(ui, hud, gradeTop, gradeBottom);
+        }
 
         // Shared Bottom Timer Section
         drawElapsedCardTimer(ui, hud, timer, now);
 
-        // 3. Single Playfield Border Flash (Green = COOL, Red = REGRET)
+        // 3. Playfield Border Flash (Green = COOL, Red = REGRET)
         SectionGradeHUDModule.renderBoardBorderFlash(ui, hud);
     }
 

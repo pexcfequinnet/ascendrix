@@ -24,7 +24,7 @@ public class MasterGradeTracker {
     private double comboBonus = INITIAL_COMBO_BONUS;
     private int combo = 0;
 
-    private MasterClassicGrade currentGrade = MasterClassicGrade.G9;
+    private MasterGrade currentGrade = MasterGrade.G9;
     private RollGrade currentRollGrade = RollGrade.MK;
 
     /* ========================== GRADE PROGRESSION ========================== */
@@ -34,7 +34,7 @@ public class MasterGradeTracker {
         double decayAmount = DECAY_LEVEL[tierIndex];
 
         if (phase == RollPhase.NORMAL) {
-            double floor = getFloor(MasterClassicGrade.values(), currentGrade);
+            double floor = getFloor(MasterGrade.values(), currentGrade);
             grade = Math.max(floor, grade - decayAmount);
         } else if (canAdvanceRollGrade()) {
             double floor = (rollGrade < RollGrade.MK.threshold())
@@ -99,16 +99,16 @@ public class MasterGradeTracker {
     }
 
     public void applyRegret() {
-        MasterClassicGrade previous = (currentGrade.ordinal() > 0)
-                ? MasterClassicGrade.values()[currentGrade.ordinal() - 1]
-                : MasterClassicGrade.G9;
-        grade = getFloor(MasterClassicGrade.values(), previous);
+        MasterGrade previous = (currentGrade.ordinal() > 0)
+                ? MasterGrade.values()[currentGrade.ordinal() - 1]
+                : MasterGrade.G9;
+        grade = getFloor(MasterGrade.values(), previous);
         currentGrade = previous;
     }
 
     public void setPhase(RollPhase phase, double overflow) {
         this.rollPhase = (phase != null) ? phase : RollPhase.NORMAL;
-        if (this.rollPhase != RollPhase.NORMAL && currentGrade == MasterClassicGrade.M) {
+        if (this.rollPhase != RollPhase.NORMAL && currentGrade == MasterGrade.M) {
             this.rollGrade = Math.max(0.0, overflow);
         } else {
             this.rollGrade = 0.0;
@@ -119,7 +119,7 @@ public class MasterGradeTracker {
 
     private void updateGrade(RollPhase phase) {
         if (phase == RollPhase.NORMAL) {
-            currentGrade = fromValue(MasterClassicGrade.values(), grade);
+            currentGrade = fromValue(MasterGrade.values(), grade);
         } else if (canAdvanceRollGrade()) {
             currentRollGrade = fromValue(RollGrade.values(), rollGrade);
             // Cap at MM for FADING roll, GM for INVISIBLE roll
@@ -131,7 +131,7 @@ public class MasterGradeTracker {
     }
 
     private boolean canAdvanceRollGrade() {
-        return rollPhase != RollPhase.NORMAL && currentGrade == MasterClassicGrade.M;
+        return rollPhase != RollPhase.NORMAL && currentGrade == MasterGrade.M;
     }
 
     /* ========================== QUERIES & THRESHOLDS ========================== */
@@ -141,11 +141,11 @@ public class MasterGradeTracker {
     }
 
     public RollPhase.GradeScale getActiveGrade() {
-        if (rollPhase == RollPhase.NORMAL || currentGrade != MasterClassicGrade.M) {
+        if (rollPhase == RollPhase.NORMAL || currentGrade != MasterGrade.M) {
             return currentGrade;
         }
         if (rollGrade < RollGrade.MK.threshold()) {
-            return currentGrade; // Displays MasterClassicGrade.M ("Master") from 0.0 to 1.199
+            return currentGrade; // Displays MasterGrade.M ("Master") from 0.0 to 1.199
         }
         return currentRollGrade; // Displays MK ("MasterK") at 1.2+
     }
@@ -153,7 +153,7 @@ public class MasterGradeTracker {
     public double getProgressToNextGrade() {
         updateGrade(rollPhase);
         if (rollPhase == RollPhase.NORMAL || !canAdvanceRollGrade()) {
-            double floor = getFloor(MasterClassicGrade.values(), currentGrade);
+            double floor = getFloor(MasterGrade.values(), currentGrade);
             return Math.clamp((grade - floor) / currentGrade.threshold(), 0.0, 1.0);
         }
         if (rollGrade < RollGrade.MK.threshold()) {
@@ -164,11 +164,11 @@ public class MasterGradeTracker {
     }
 
     public double getGradeOverflow() {
-        if (currentGrade != MasterClassicGrade.M) {
+        if (currentGrade != MasterGrade.M) {
             return 0.0;
         }
-        double floor = getFloor(MasterClassicGrade.values(), MasterClassicGrade.M);
-        double ceiling = floor + MasterClassicGrade.M.threshold();
+        double floor = getFloor(MasterGrade.values(), MasterGrade.M);
+        double ceiling = floor + MasterGrade.M.threshold();
         return Math.max(0.0, grade - ceiling);
     }
 
@@ -190,7 +190,7 @@ public class MasterGradeTracker {
         return values[values.length - 1];
     }
 
-    public MasterClassicGrade getCurrentGrade()      { return currentGrade; }
+    public MasterGrade getCurrentGrade()      { return currentGrade; }
     public double getGrade()                  { return grade; }
     public int getCombo()                     { return combo; }
 }

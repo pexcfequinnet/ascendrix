@@ -18,11 +18,13 @@ public class OverdriveGradeTracker {
 
     public void onRegret() {
         regretCount++;
-        OverdriveGrade[] grades = OverdriveGrade.values();
-        currentGrade = (currentGrade.ordinal() > 0)
-                ? grades[currentGrade.ordinal() - 1]
-                : OverdriveGrade.G1;
         clampToCap();
+    }
+
+    public void onRollStarted() {
+        if (regretCount == 0 && currentGrade == OverdriveGrade.S25) {
+            currentGrade = OverdriveGrade.M;
+        }
     }
 
     public void onRollCleared(long clear2500TimeMs) {
@@ -69,11 +71,19 @@ public class OverdriveGradeTracker {
         return currentGrade.label;
     }
 
+    public OverdriveGrade getCurrentGrade() {
+        return currentGrade;
+    }
+
     public int getSortRank() {
         return currentGrade.ordinal();
     }
 
     public boolean isRollCleared() {
         return rollCleared;
+    }
+
+    public boolean isMaxGrade() {
+        return currentGrade.isMax();
     }
 }

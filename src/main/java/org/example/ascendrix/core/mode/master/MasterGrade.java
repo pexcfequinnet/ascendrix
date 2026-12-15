@@ -2,7 +2,7 @@ package org.example.ascendrix.core.mode.master;
 
 import org.example.ascendrix.core.mode.RollPhase;
 
-public enum MasterClassicGrade implements RollPhase.GradeScale {
+public enum MasterGrade implements RollPhase.GradeScale {
     G9("9",  0.40),
     G8("8",  0.45),
     G7("7",  0.50),
@@ -35,7 +35,7 @@ public enum MasterClassicGrade implements RollPhase.GradeScale {
     public final String label;
     public final double threshold;
 
-    MasterClassicGrade(String label, double threshold) {
+    MasterGrade(String label, double threshold) {
         this.label = label;
         this.threshold = threshold;
     }
@@ -54,9 +54,9 @@ public enum MasterClassicGrade implements RollPhase.GradeScale {
         return this == M;
     }
 
-    public static MasterClassicGrade fromLabel(String label) {
+    public static MasterGrade fromLabel(String label) {
         if (label == null || label.isBlank()) return G9;
-        for (MasterClassicGrade grade : values()) {
+        for (MasterGrade grade : values()) {
             if (grade.label.equalsIgnoreCase(label.trim())) {
                 return grade;
             }

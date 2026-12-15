@@ -11,11 +11,7 @@ import org.example.ascendrix.core.mechanics.MovementProcessor;
 import org.example.ascendrix.core.mechanics.rotation.SRS;
 import org.example.ascendrix.core.mechanics.rotation.RotationSystem;
 import org.example.ascendrix.core.mechanics.rotation.SpinType;
-import org.example.ascendrix.core.mode.master.MasterGradeTracker;
-import org.example.ascendrix.core.mode.master.MasterClassicGrade;
-import org.example.ascendrix.core.mode.master.MasterSectionTracker;
-import org.example.ascendrix.core.mode.master.MasterTables;
-import org.example.ascendrix.core.mode.master.RollGrade;
+import org.example.ascendrix.core.mode.master.*;
 import org.example.ascendrix.core.piece.TetrominoQueue;
 import org.example.ascendrix.core.state.GameResult;
 import org.example.ascendrix.core.state.GameSession;
@@ -367,10 +363,10 @@ public class MasterRuleset extends BaseModeRuleset {
         RollPhase.GradeScale active = masterGradeTracker.getActiveGrade();
         long baseSortValue = 0L;
 
-        if (active instanceof MasterClassicGrade mg) {
+        if (active instanceof MasterGrade mg) {
             baseSortValue = mg.ordinal();
         } else if (active instanceof RollGrade rg) {
-            baseSortValue = MasterClassicGrade.values().length + rg.ordinal();
+            baseSortValue = MasterGrade.values().length + rg.ordinal();
         }
 
         long sortValue = (baseSortValue * 1000L) + this.level;

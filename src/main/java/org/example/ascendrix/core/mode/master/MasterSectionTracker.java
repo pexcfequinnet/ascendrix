@@ -74,11 +74,11 @@ public class MasterSectionTracker {
         return idx >= 0 && idx < regrets.length && regrets[idx];
     }
 
-    public boolean meetsInvisibleRequirements(double totalTime, MasterClassicGrade currentGrade) {
+    public boolean meetsInvisibleRequirements(double totalTime, MasterGrade currentGrade) {
         return allCools()
                 && hasCool(9)
                 && totalTime < INVISIBLE_MAX_TOTAL_SEC
-                && currentGrade == MasterClassicGrade.M;
+                && currentGrade == MasterGrade.M;
     }
 
     private int getSectionIndex(int level) {

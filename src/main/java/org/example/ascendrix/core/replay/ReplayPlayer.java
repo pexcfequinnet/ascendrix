@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Objects;
 
 public final class ReplayPlayer {
-    private static final long COUNTDOWN_OFFSET_NS = 2_000_000_000L;
 
     private final ReplayData replay;
     private int cursor = 0;
@@ -70,8 +69,14 @@ public final class ReplayPlayer {
         List<ReplayEvent> events = replay.getEvents();
         long lastEventNs = events.isEmpty() ? 0L : events.getLast().offsetNs();
         long gameplayNs = replay.getDurationMs() * 1_000_000L;
-        long total = (gameplayNs > 0L) ? (gameplayNs + COUNTDOWN_OFFSET_NS) : lastEventNs;
-        return Math.max(total, lastEventNs);
+        return Math.max(gameplayNs, lastEventNs);
+    }
+
+    public float getProgressRatio(long simNowNs) {
+        if (startSimNs < 0L) return 0f;
+        long totalNs = getTotalDurationNs();
+        if (totalNs <= 0L) return isFinished() ? 1f : 0f;
+        return Math.clamp((float) Math.max(0L, simNowNs - startSimNs) / (float) totalNs, 0f, 1f);
     }
 
     private void applyDown(InputAction action, long ts, GameSession session) {
@@ -210,11 +215,4 @@ public final class ReplayPlayer {
 
     public ReplayData getReplay() { return replay; }
     public boolean isFinished()   { return cursor >= replay.getEvents().size(); }
-
-    public float getProgressRatio(long simNowNs) {
-        if (startSimNs < 0L) return 0f;
-        long totalNs = getTotalDurationNs();
-        if (totalNs <= 0L) return isFinished() ? 1f : 0f;
-        return Math.clamp((float) Math.max(0L, simNowNs - startSimNs) / (float) totalNs, 0f, 1f);
-    }
 }

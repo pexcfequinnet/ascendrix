@@ -35,7 +35,6 @@ public class PlayerProfile {
     private boolean muted = false;
 
     // Graphics
-    private GraphicsBackend graphicsBackend = GraphicsBackend.WAYLAND;
     private boolean vsyncEnabled = true;
 
     // Sticky unlock flags: once unlocked, modes stay unlocked permanently
@@ -175,15 +174,6 @@ public class PlayerProfile {
                         && master10GM
                         && master11GM
         );
-    }
-
-    // Graphics config
-    public GraphicsBackend getGraphicsBackend() {
-        return (graphicsBackend != null) ? graphicsBackend : GraphicsBackend.X11;
-    }
-
-    public void setGraphicsBackend(GraphicsBackend graphicsBackend) {
-        this.graphicsBackend = (graphicsBackend != null) ? graphicsBackend : GraphicsBackend.X11;
     }
 
     public boolean isVsyncEnabled() {

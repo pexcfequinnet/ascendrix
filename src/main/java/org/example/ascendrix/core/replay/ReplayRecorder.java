@@ -32,27 +32,32 @@ public final class ReplayRecorder {
         this.startSimNs = startSimNs;
         this.events.clear();
         this.placements.clear();
-        this.pressedActions.clear();
+        // Flush any inputs already held during Ready-Go at offset 0 so IHS/IRS/IMS stay deterministic
+        for (InputAction action : pressedActions) {
+            events.add(ReplayEvent.down(0L, action));
+        }
     }
 
     public void recordActionDown(long simNowNs, InputAction action) {
-        if (startSimNs < 0L || action == null) return;
-        if (pressedActions.add(action)) {
-            events.add(ReplayEvent.down(simNowNs - startSimNs, action));
+        if (action == null) return;
+        if (pressedActions.add(action) && startSimNs >= 0L) {
+            events.add(ReplayEvent.down(Math.max(0L, simNowNs - startSimNs), action));
         }
     }
 
     public void recordActionUp(long simNowNs, InputAction action) {
-        if (startSimNs < 0L || action == null) return;
-        if (pressedActions.remove(action)) {
-            events.add(ReplayEvent.up(simNowNs - startSimNs, action));
+        if (action == null) return;
+        if (pressedActions.remove(action) && startSimNs >= 0L) {
+            events.add(ReplayEvent.up(Math.max(0L, simNowNs - startSimNs), action));
         }
     }
 
     public void releaseAll(long simNowNs) {
-        if (startSimNs < 0L || pressedActions.isEmpty()) return;
-        for (InputAction action : List.copyOf(pressedActions)) {
-            events.add(ReplayEvent.up(simNowNs - startSimNs, action));
+        if (pressedActions.isEmpty()) return;
+        if (startSimNs >= 0L) {
+            for (InputAction action : List.copyOf(pressedActions)) {
+                events.add(ReplayEvent.up(Math.max(0L, simNowNs - startSimNs), action));
+            }
         }
         pressedActions.clear();
     }
