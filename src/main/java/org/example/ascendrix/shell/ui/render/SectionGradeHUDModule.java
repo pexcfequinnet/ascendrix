@@ -8,6 +8,9 @@ public final class SectionGradeHUDModule {
     private static final int ROLL_ACTIVE_BAR_COLOR    = Sdl3UiRenderer.ACCENT_GOLD;
     private static final int ROLL_CLEARED_GRADE_COLOR = 0xFB923CFF;
 
+    private static final int COOL_FLASH_COLOR   = 0x22C55EFF; // Green
+    private static final int REGRET_FLASH_COLOR = 0xEF4444FF; // Red
+
     private SectionGradeHUDModule() {}
 
     /**
@@ -94,21 +97,25 @@ public final class SectionGradeHUDModule {
     }
 
     /**
-     * Renders the fading bottom-playfield REGRET banner when a section time target is missed.
+     * Flashes the playfield outer border once in green (COOL) or red (REGRET).
      */
-    public static void renderRegretBanner(Sdl3UiRenderer ui, HUDState hud) {
+    public static void renderBoardBorderFlash(Sdl3UiRenderer ui, HUDState hud) {
+        float coolAlpha = (float) hud.getCoolAlpha();
         float regretAlpha = (float) hud.getRegretAlpha();
-        if (regretAlpha <= 0.01f) return;
+        if (coolAlpha <= 0.01f && regretAlpha <= 0.01f) return;
 
-        float bannerMargin = 6f;
-        float bannerW = GameRenderer.BOARD_W - bannerMargin * 2f;
-        float bannerH = 32f;
-        float bannerX = BaseHUDRenderer.BOARD_LEFT + bannerMargin;
-        float bannerY = BaseHUDRenderer.BOARD_BOTTOM - bannerH - 6f;
+        boolean isCool = coolAlpha >= regretAlpha;
+        float alpha = isCool ? coolAlpha : regretAlpha;
+        int flashColor = isCool ? COOL_FLASH_COLOR : REGRET_FLASH_COLOR;
 
-        ui.fillRect(bannerX, bannerY, bannerW, bannerH, BaseHUDRenderer.withAlpha(0xDC2626D8, regretAlpha));
-        ui.strokeRect(bannerX, bannerY, bannerW, bannerH, 1.5f, BaseHUDRenderer.withAlpha(0xFFFFFFFF, regretAlpha));
-        ui.drawText("REGRET", BaseHUDRenderer.BOARD_CENTER_X, bannerY + 7f, 18f,
-                BaseHUDRenderer.withAlpha(0xFFFFFFFF, regretAlpha), Align.CENTER);
+        float borderX = BaseHUDRenderer.BOARD_LEFT - 2f;
+        float borderY = BaseHUDRenderer.BOARD_TOP - 2f;
+        float borderW = GameRenderer.BOARD_W + 4f;
+        float borderH = GameRenderer.BOARD_H + 4f;
+
+        ui.strokeRect(borderX - 2f, borderY - 2f, borderW + 4f, borderH + 4f,
+                4.0f, BaseHUDRenderer.withAlpha(flashColor, alpha * 0.45f));
+        ui.strokeRect(borderX, borderY, borderW, borderH,
+                2.5f, BaseHUDRenderer.withAlpha(flashColor, alpha));
     }
 }

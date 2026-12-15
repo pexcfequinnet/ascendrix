@@ -1,7 +1,7 @@
 package org.example.ascendrix.shell.ui.scene;
 
-import org.example.ascendrix.core.input.InputController;
-import org.example.ascendrix.core.input.KeyBindingConfig;
+import org.example.ascendrix.shell.input.InputController;
+import org.example.ascendrix.shell.input.KeyBindingConfig;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
 import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.profile.PlayerProfile;
@@ -35,4 +35,6 @@ public interface ScreenRouter {
     HandlingConfig getPlayerHandling();
     void updatePlayerHandling(HandlingConfig handling);
     void showModeSelect();
+
+    GameEndOverlay createGameEndOverlay(GameMode mode, GameSession session, ReplayData completedReplay);
 }

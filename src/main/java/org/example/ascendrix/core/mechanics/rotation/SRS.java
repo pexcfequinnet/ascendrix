@@ -24,7 +24,7 @@ public class SRS implements RotationSystem {
             case CW   -> Math.floorMod(from + 1, 4);
             case CCW  -> Math.floorMod(from + 3, 4);
             case FLIP -> Math.floorMod(from + 2, 4);
-            case NONE -> from;
+            default -> throw new IllegalStateException("Unexpected value: " + dir);
         };
 
         int[][] kicks = SRSKickTable.getKicks(piece.getType(), from, to);

@@ -12,13 +12,10 @@ public class ActivePiece {
 
     // Rotation & spin-detection telemetry
     private boolean lastMoveWasRotation = false;
-    private boolean fellBetweenRotations = false;
-    private boolean kickWasHorizontal = false;
     private boolean movedAfterRotation = false;
     private boolean movedBeforeRotation = false;
     private boolean droppedByPlayer = false;
     private int lastKickIndex = -1;
-    private int yAtRotation = -1;
     private boolean movedSinceLastRotation = true;
 
     public ActivePiece(TetrominoType type, int x, int y) {
@@ -79,8 +76,7 @@ public class ActivePiece {
         this.rotation = Math.floorMod(newRotation, 4);
         this.blocks = deepCopy(newBlocks);
         this.lastKickIndex = kickIndex;
-        this.kickWasHorizontal = kickHorizontal;
-        this.fellBetweenRotations = this.droppedByPlayer;
+        boolean fellBetweenRotations = this.droppedByPlayer;
         this.movedBeforeRotation = this.movedSinceLastRotation;
         this.lastMoveWasRotation = true;
         this.movedAfterRotation = false;
@@ -89,7 +85,7 @@ public class ActivePiece {
     }
 
     public void onRotated() {
-        this.yAtRotation = this.y;
+        int yAtRotation = this.y;
         this.lastMoveWasRotation = true;
     }
 
@@ -102,14 +98,8 @@ public class ActivePiece {
     public int[][] getBlocks()                  { return blocks; }
 
     public boolean isLastMoveWasRotation()      { return lastMoveWasRotation; }
-    public boolean isFellBetweenRotations()     { return fellBetweenRotations; }
-    public boolean isKickWasHorizontal()        { return kickWasHorizontal; }
     public boolean isMovedAfterRotation()       { return movedAfterRotation; }
-    public boolean isMovedBeforeRotation()      { return movedBeforeRotation; }
-    public boolean isDroppedByPlayer()          { return droppedByPlayer; }
     public int getLastKickIndex()               { return lastKickIndex; }
-    public int getYAtRotation()                 { return yAtRotation; }
-    public boolean isMovedSinceLastRotation()   { return movedSinceLastRotation; }
 
     public static int[][] deepCopy(int[][] arr) {
         int[][] copy = new int[arr.length][2];

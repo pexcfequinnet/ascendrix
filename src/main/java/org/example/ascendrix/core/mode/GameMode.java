@@ -5,7 +5,7 @@ import org.example.ascendrix.core.mechanics.HandlingConfig;
 public enum GameMode {
     SPRINT("40 LINES", "#00C8C8", true),
     ULTRA("ULTRA", "#FFA726", false),
-    MARATHON("MARATHON", "#66BB6A", true),
+    MARATHON("MARATHON", "#66BB6A", false),
     MASTER("MASTER", "#42A5F5", false),
     MASTER_EXTRA("MASTER EXTRA", "#AB47BC", false),
     OVERDRIVE("OVERDRIVE", "#EF5350", false);
@@ -26,14 +26,6 @@ public enum GameMode {
 
     public String getAccentColor() {
         return accentColor;
-    }
-
-    public boolean allowsCustomHandling() {
-        return allowsCustomHandling;
-    }
-
-    public ModeRuleset createRuleset() {
-        return createRuleset(null);
     }
 
     public ModeRuleset createRuleset(HandlingConfig playerHandling) {

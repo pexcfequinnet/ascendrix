@@ -4,7 +4,7 @@ import org.example.ascendrix.core.mechanics.ARETimer;
 import org.example.ascendrix.core.mechanics.GarbageSpawner;
 import org.example.ascendrix.core.mechanics.GravityModel;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
-import org.example.ascendrix.core.mechanics.LockDelay;
+
 public final class MasterExtraTables {
 
     public static final int SECTION_COUNT = 15;
@@ -96,19 +96,14 @@ public final class MasterExtraTables {
         return 15;                       // 0-399
     }
 
-    public static void applySectionLockDelay(LockDelay lockDelay, int sectionIdx) {
-        if (lockDelay == null) return;
-        lockDelay.setLockNs(getSectionLockDelay(sectionIdx));
-        lockDelay.setLockResetLimit(getSectionLockResetLimit(sectionIdx));
-    }
-    public static void applyGravity(GravityModel gravity, int level) {
+    public static void applyGravity(GravityModel gravity) {
         if (gravity == null) return;
         gravity.setG(20.0);
     }
 
     private static final long[] SECTION_LOCK_DELAY = {
-            400_000_000L, // 0
-            400_000_000L, // 1
+            450_000_000L, // 0
+            425_000_000L, // 1
             375_000_000L, // 2
             375_000_000L, // 3
             350_000_000L, // 4
@@ -154,4 +149,5 @@ public final class MasterExtraTables {
         if (level >= 500)  return secondsToNs(5);
         return GarbageSpawner.PAUSED;
     }
+
 }

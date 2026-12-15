@@ -88,13 +88,4 @@ public class LockDelayTimer implements LockDelay {
     public void setLockNs(long delayNs) {
         this.lockNs = delayNs;
     }
-
-    public long getLockNs()            { return lockNs; }
-    public int getLockResetCount()     { return lockResetCount; }
-    public int getLockResetLimit()     { return lockResetLimit; }
-
-    public double getLockProgress(long now) {
-        if (lockStartTime == -1 || lockNs <= 0) return 0.0;
-        return Math.min(1.0, Math.max(0.0, (double) (now - lastMoveTime) / lockNs));
-    }
 }

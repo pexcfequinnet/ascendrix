@@ -52,19 +52,19 @@ public abstract class BaseHUDRenderer implements ModeHUDRenderer {
     /**
      * Draws the unified bottom clock section inside the single left card (all modes).
      */
-    protected void drawCardTimer(Sdl3UiRenderer ui, String label, long timeMs, int valueColor) {
+    protected void drawCardTimer(Sdl3UiRenderer ui, long timeMs) {
         float sectionTop = BOARD_BOTTOM - TIMER_SECTION_H;
         drawCardDivider(ui, sectionTop);
 
-        ui.drawText(label, LEFT_CENTER_X, sectionTop + 12f, 11f,
+        ui.drawText("TIME", LEFT_CENTER_X, sectionTop + 12f, 11f,
                 Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
         ui.drawText(formatTime(timeMs), LEFT_CENTER_X, sectionTop + 34f, 17f,
-                valueColor, Align.CENTER);
+                Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
     }
 
     protected void drawElapsedCardTimer(Sdl3UiRenderer ui, HUDState hud, GameTimer timer, long now) {
         long elapsedMs = (timer != null) ? timer.getElapsedMs(now) : hud.getTimeMs();
-        drawCardTimer(ui, "TIME", elapsedMs, Sdl3UiRenderer.TEXT_PRIMARY);
+        drawCardTimer(ui, elapsedMs);
     }
 
     protected void renderClearNotification(Sdl3UiRenderer ui, HUDState hud, long now) {
@@ -113,11 +113,11 @@ public abstract class BaseHUDRenderer implements ModeHUDRenderer {
 
     protected double getAlpha(long displayUntilNs, long nowNs) {
         double raw = (displayUntilNs - nowNs) / FADE_WINDOW_NS;
-        return Math.max(0.0, Math.min(1.0, raw));
+        return Math.clamp(raw, 0.0, 1.0);
     }
 
     protected static int withAlpha(int rgba, float alphaFactor) {
-        float clamped = Math.max(0f, Math.min(1f, alphaFactor));
+        float clamped = Math.clamp(alphaFactor, 0f, 1f);
         int baseAlpha = rgba & 0xFF;
         int scaledAlpha = Math.round(baseAlpha * clamped);
         return (rgba & 0xFFFFFF00) | (scaledAlpha & 0xFF);

@@ -4,16 +4,10 @@ import org.example.ascendrix.core.piece.TetrominoType;
 
 import java.util.Objects;
 
-public final class PiecePlacement {
-    private final int pieceIndex;
-    private final long offsetMs;
-    private final TetrominoType type;
-    private final int x;
-    private final int y;
-    private final int rotation;
-    private final int[][] cells; // 4 [col, row] board coordinates
-    private final int linesCleared;
-
+///
+/// @param cells 4 [col, row] board coordinates
+public record PiecePlacement(int pieceIndex, long offsetMs, TetrominoType type, int x, int y, int rotation,
+                             int[][] cells, int linesCleared) {
     public PiecePlacement(int pieceIndex,
                           long offsetMs,
                           TetrominoType type,
@@ -58,12 +52,8 @@ public final class PiecePlacement {
         return copy;
     }
 
-    public int getPieceIndex()      { return pieceIndex; }
-    public long getOffsetMs()       { return offsetMs; }
-    public TetrominoType getType()  { return type; }
-    public int getX()               { return x; }
-    public int getY()               { return y; }
-    public int getRotation()        { return rotation; }
-    public int[][] getCells()       { return copyCells(cells); }
-    public int getLinesCleared()    { return linesCleared; }
+    @Override
+    public int[][] cells() {
+        return copyCells(cells);
+    }
 }

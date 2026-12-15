@@ -2,8 +2,6 @@ package org.example.ascendrix.core.state;
 
 import org.example.ascendrix.core.Board;
 import org.example.ascendrix.core.FadeMap;
-import org.example.ascendrix.core.input.InputBuffer;
-import org.example.ascendrix.core.input.KeyBindingConfig.InputAction;
 import org.example.ascendrix.core.mechanics.ARETimer;
 import org.example.ascendrix.core.mechanics.MovementProcessor;
 import org.example.ascendrix.core.mechanics.rotation.RotationDirection;
@@ -11,6 +9,7 @@ import org.example.ascendrix.core.mechanics.rotation.SRSSpinDetector;
 import org.example.ascendrix.core.mechanics.rotation.SpinType;
 import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.mode.ModeRuleset;
+import org.example.ascendrix.core.mode.RollPhase;
 import org.example.ascendrix.core.piece.ActivePiece;
 import org.example.ascendrix.core.piece.HoldSlot;
 import org.example.ascendrix.core.piece.TetrominoQueue;
@@ -29,7 +28,7 @@ public class GameSession {
         COMBO_6, COMBO_7, COMBO_8, COMBO_9, COMBO_10,
         COMBO_11, COMBO_12, COMBO_13, COMBO_14, COMBO_15,
         COMBO_16, COMBO_17, COMBO_18, COMBO_19, COMBO_20,
-        LEVEL_UP, LEVEL_99, SECTION_CLEAR, REGRET, GARBAGE_RISE, ROLL_START,
+        LEVEL_UP, LEVEL_99, SECTION_CLEAR, MODE_CLEAR, COOL, REGRET, GARBAGE_RISE, ROLL_START,
         READY, GO,
         NEXT_I, NEXT_J, NEXT_L, NEXT_O, NEXT_S, NEXT_T, NEXT_Z;
 
@@ -90,6 +89,7 @@ public class GameSession {
     }
 
     private static final int SPAWN_X = 3;
+    private static final int MAX_PUSH_UP_ROWS = 2;
     private static final long PERFECT_CLEAR_DURATION_NS = 750_000_000L;
     private static final long COUNTDOWN_STEP_NS = 1_000_000_000L;
     private static final long SOFT_DROP_SE_COOLDOWN_NS = 60_000_000L;
@@ -102,7 +102,6 @@ public class GameSession {
 
     private final GameMode mode;
     private final ModeRuleset ruleset;
-    private final InputBuffer inputBuffer;
 
     private AudioListener audioListener;
 
@@ -113,6 +112,9 @@ public class GameSession {
     private int totalLines = 0;
     private int comboCount = 0;
     private boolean backToBackActive = false;
+
+    private RotationDirection heldIRS = RotationDirection.NONE;
+    private boolean holdHeld = false;
 
     private int[][] lastLockedBlocks;
     private int lastLockedX;
@@ -131,18 +133,17 @@ public class GameSession {
     private long clearAnimNs = 0L;
     private long perfectClearDisplayTime = -1L;
 
-    public GameSession(GameMode mode, ModeRuleset ruleset, InputBuffer inputBuffer) {
-        this(mode, ruleset, inputBuffer, new TetrominoQueue());
+    public GameSession(GameMode mode, ModeRuleset ruleset) {
+        this(mode, ruleset, new TetrominoQueue());
     }
 
-    public GameSession(GameMode mode, ModeRuleset ruleset, InputBuffer inputBuffer, long rngSeed) {
-        this(mode, ruleset, inputBuffer, new TetrominoQueue(new Random(rngSeed)));
+    public GameSession(GameMode mode, ModeRuleset ruleset, long rngSeed) {
+        this(mode, ruleset, new TetrominoQueue(new Random(rngSeed)));
     }
 
-    private GameSession(GameMode mode, ModeRuleset ruleset, InputBuffer inputBuffer, TetrominoQueue queue) {
+    private GameSession(GameMode mode, ModeRuleset ruleset, TetrominoQueue queue) {
         this.mode = mode;
         this.ruleset = ruleset;
-        this.inputBuffer = inputBuffer;
         this.queue = Objects.requireNonNull(queue, "queue");
     }
 
@@ -177,6 +178,8 @@ public class GameSession {
         lockedPieceCount = 0;
         comboCount = 0;
         backToBackActive = false;
+        waitingToSpawn = false;
+        waitingForClearAnim = false;
         countdown = 1;
         emitCue(SoundCue.READY);
     }
@@ -223,35 +226,30 @@ public class GameSession {
     }
 
     /**
-     * 1000Hz (1ms) input & handling tick: drains queued tap actions in chronological order
-     * and updates DAS, ARR, DCD, and SDF at 1ms resolution.
+     * 1000Hz (1ms) handling tick: updates DAS, ARR, DCD, and SDF at 1ms resolution.
+     * Discrete actions from InputBuffer are drained by the outer shell before calling this.
      */
     public void stepInput(long nowNs, int horizontalDir, boolean softDropHeld) {
         if (!phase.isPlayable()) {
             return;
         }
         lastInputTick = nowNs;
-
-        InputBuffer.TimedInput event;
-        while ((event = inputBuffer.pollActionUpTo(nowNs)) != null) {
-            if (canControlPiece()) {
-                applyDiscreteAction(event.action(), nowNs);
-                if (!phase.isPlayable()) {
-                    return;
-                }
-            }
-        }
-
         ruleset.getHandling().update(nowNs, horizontalDir, softDropHeld && canControlPiece(), this);
     }
 
     /**
-     * 60Hz (16.67ms) simulation tick: advances countdown, ruleset timers, board fade,
-     * line-clear animation, ARE spawn delay, gravity, and lock delay.
+     * 60Hz (16.67ms) simulation tick: advances countdown, clear wipe, board fade,
+     * ruleset timers, roll phase transitions, line-clear animation, ARE spawn delay,
+     * gravity, and lock delay.
      */
     public void stepSimulation(long nowNs) {
         if (phase == GamePhase.COUNTDOWN) {
             updateCountdown(nowNs);
+            return;
+        }
+        if (phase == GamePhase.CLEARED) {
+            lastTick = nowNs;
+            board.updateFade(nowNs);
             return;
         }
         if (!phase.isPlayable()) {
@@ -260,10 +258,18 @@ public class GameSession {
 
         lastTick = nowNs;
 
-        board.setFadeMap(ruleset.getFadeMap());
-        ruleset.update(nowNs, this);
+        FadeMap rulesetFadeMap = ruleset.getFadeMap();
+        if (rulesetFadeMap != null) {
+            board.setFadeMap(rulesetFadeMap);
+        }
 
         board.updateFade(nowNs);
+        ruleset.update(nowNs, this);
+
+        if (ruleset.isRollActive() && phase == GamePhase.PLAYING) {
+            phase = GamePhase.ROLL;
+        }
+
         if (board.isFading()) {
             return;
         }
@@ -292,8 +298,36 @@ public class GameSession {
     }
 
     public void clearGame() {
+        if (phase.isTerminal()) return;
+        long now = currentNow();
         phase = GamePhase.CLEARED;
-        timer.pause(currentNow());
+        current = null;
+        waitingToSpawn = false;
+        waitingForClearAnim = false;
+        timer.pause(now);
+
+        if (hasBlocksOnBoard()) {
+            FadeMap fm = board.getFadeMap();
+            if (fm == null) {
+                fm = new FadeMap();
+                board.setFadeMap(fm);
+            }
+            fm.triggerBoardFade(Board.ROWS, RollPhase.NORMAL, now);
+        }
+    }
+
+    public boolean isClearWipeAnimating() {
+        return phase == GamePhase.CLEARED && board.isFading();
+    }
+
+    private boolean hasBlocksOnBoard() {
+        TetrominoType[][] grid = board.getRawGrid();
+        for (int y = 0; y < Board.ROWS; y++) {
+            for (int x = 0; x < Board.COLS; x++) {
+                if (grid[y][x] != null) return true;
+            }
+        }
+        return false;
     }
 
     public void topOut() {
@@ -309,25 +343,29 @@ public class GameSession {
         timer.pause(currentNow());
     }
 
-    private void applyDiscreteAction(InputAction action, long nowNs) {
-        switch (action) {
-            case LEFT       -> move(-1, nowNs);
-            case RIGHT      -> move(1, nowNs);
-            case ROTATE_CCW -> rotate(RotationDirection.CCW, nowNs);
-            case ROTATE_CW  -> rotate(RotationDirection.CW, nowNs);
-            case ROTATE_180 -> rotate(RotationDirection.FLIP, nowNs);
-            case HOLD       -> hold(nowNs);
-            case HARD_DROP  -> hardDrop(nowNs);
-            case SOFT_DROP  -> {} // Handled continuously by MovementProcessor via softDropHeld
-        }
-    }
-
-    private boolean canControlPiece() {
+    public boolean canControlPiece() {
         return phase.isPlayable()
                 && !waitingToSpawn
                 && !waitingForClearAnim
                 && !board.isFading()
                 && current != null;
+    }
+
+    /* ========================== INITIAL SYSTEM STATE ========================== */
+
+    public void setHeldIRS(RotationDirection dir) {
+        this.heldIRS = (dir != null) ? dir : RotationDirection.NONE;
+    }
+
+    public void clearIRS() {
+        this.heldIRS = RotationDirection.NONE;
+    }
+    public void setHoldHeld(boolean holdHeld) {
+        this.holdHeld = holdHeld;
+    }
+
+    public boolean isHoldHeld() {
+        return holdHeld;
     }
 
     /* ========================== SPAWN & HOLD ========================== */
@@ -336,8 +374,23 @@ public class GameSession {
         return (type == TetrominoType.I) ? 4 : 5;
     }
 
-    private void spawnBlock(long now) {
-        spawnBlock(now, true);
+    private int resolveSpawnYWithPushUp(int[][] blocks, int spawnX, int baseSpawnY) {
+        for (int offset = 0; offset <= MAX_PUSH_UP_ROWS; offset++) {
+            int candidateY = baseSpawnY - offset;
+            if (isWithinTopBound(blocks, candidateY) && board.canPlace(blocks, spawnX, candidateY)) {
+                return candidateY;
+            }
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private boolean isWithinTopBound(int[][] blocks, int targetY) {
+        for (int[] p : blocks) {
+            if (targetY + p[1] < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void spawnBlock(long now, boolean isTurnStart) {
@@ -348,7 +401,7 @@ public class GameSession {
             holdSlot.resetTurn();
 
             // IHS (Initial Hold System -> prehold.wav)
-            if (ruleset.supportsIHS() && holdSlot.canHold() && inputBuffer.isHoldHeld()) {
+            if (ruleset.supportsIHS() && holdSlot.canHold() && holdHeld) {
                 emitCue(SoundCue.IHS);
                 if (holdSlot.isEmpty()) {
                     holdSlot.swap(type);
@@ -359,32 +412,31 @@ public class GameSession {
             }
         }
 
-        int spawnY = getSpawnYOffset(type);
-        current = new ActivePiece(type, SPAWN_X, spawnY);
+        int baseSpawnY = getSpawnYOffset(type);
+        current = new ActivePiece(type, SPAWN_X, baseSpawnY);
 
-        if (!board.canPlace(current.getBlocks(), current.getX(), current.getY())) {
+        int resolvedSpawnY = resolveSpawnYWithPushUp(current.getBlocks(), current.getX(), baseSpawnY);
+        if (resolvedSpawnY == Integer.MIN_VALUE) {
             topOut();
             return;
         }
-
-        applyInstantGravityIf20G();
+        while (current.getY() > resolvedSpawnY) {
+            current.pushUp();
+        }
 
         // Optional TGM next-piece cue for the newly revealed NEXT[0]
         emitCue(SoundCue.forNextPiece(queue.peek()));
 
-        // IRS (Initial Rotation System)
-        if (ruleset.supportsIRS()) {
-            RotationDirection irs = inputBuffer.getHeldIRS(now);
-            if (irs != null) {
-                if (ruleset.getRotationSystem().tryRotate(current, irs, board)) {
-                    applyInstantGravityIf20G();
-                    notifyMoveOrRotate(now);
-                    current.onRotated();
-                    emitCue(SoundCue.IRS);
-                }
+        // IRS (Initial Rotation System) — applied at turn start before 20G drop
+        if (isTurnStart && ruleset.supportsIRS() && heldIRS != RotationDirection.NONE) {
+            if (ruleset.getRotationSystem().tryRotate(current, heldIRS, board)) {
+                notifyMoveOrRotate(now);
+                current.onRotated();
+                emitCue(SoundCue.IRS);
             }
         }
 
+        applyInstantGravityIf20G();
 
         // Charged DAS carry-over into newly spawned piece
         MovementProcessor movement = ruleset.getHandling();
@@ -418,13 +470,18 @@ public class GameSession {
             spawnBlock(now, false);
         } else {
             TetrominoType swapped = holdSlot.swap(currentType);
-            int spawnY = getSpawnYOffset(swapped);
-            current = new ActivePiece(swapped, SPAWN_X, spawnY);
+            int baseSpawnY = getSpawnYOffset(swapped);
+            current = new ActivePiece(swapped, SPAWN_X, baseSpawnY);
 
-            if (!board.canPlace(current.getBlocks(), current.getX(), current.getY())) {
+            int resolvedSpawnY = resolveSpawnYWithPushUp(current.getBlocks(), current.getX(), baseSpawnY);
+            if (resolvedSpawnY == Integer.MIN_VALUE) {
                 topOut();
                 return;
             }
+            while (current.getY() > resolvedSpawnY) {
+                current.pushUp();
+            }
+
             applyInstantGravityIf20G();
             current.markSpawnMovementComplete();
         }
@@ -459,10 +516,6 @@ public class GameSession {
                 emitCue(SoundCue.SOFT_DROP);
             }
         }
-    }
-
-    public void hardDrop() {
-        hardDrop(currentNow());
     }
 
     public void hardDrop(long now) {
@@ -542,12 +595,13 @@ public class GameSession {
         boolean perfectClear = ruleset.supportsPerfectClear() && cleared > 0 && board.isEmpty();
 
         emitCue(SoundCue.LOCK);
+
+        if (spin != null && spin != SpinType.NONE) {
+            emitCue(SoundCue.SPIN);
+        }
+
         if (cleared > 0) {
             emitCue(SoundCue.forLineClear(cleared));
-
-            if (spin != SpinType.NONE) {
-                emitCue(SoundCue.SPIN);
-            }
 
             boolean difficultClear = (cleared == 4) || (spin != null && spin.isSpin());
             if (difficultClear) {
@@ -590,7 +644,6 @@ public class GameSession {
             ruleset.getARE().trigger(false, now);
         }
     }
-
     public void triggerPerfectClear(long now) {
         perfectClearDisplayTime = now;
     }
@@ -616,15 +669,14 @@ public class GameSession {
         if (are.isDone(now)) {
             waitingToSpawn = false;
             are.reset();
-            spawnBlock(now);
+            spawnBlock(now, true);
             ruleset.onPieceSpawned(this);
         }
     }
 
     private long currentNow() {
-        if (lastInputTick > 0L) return lastInputTick;
-        if (lastTick > 0L) return lastTick;
-        return System.nanoTime();
+        long latest = Math.max(lastInputTick, lastTick);
+        return (latest > 0L) ? latest : System.nanoTime();
     }
 
     /* ========================== BOARD & PIECE QUERIES ========================== */
@@ -679,9 +731,20 @@ public class GameSession {
             topOut();
             return false;
         }
-        if (current != null) {
+
+        if (current != null && !board.canPlace(current.getBlocks(), current.getX(), current.getY())) {
+            int minAllowedY = getSpawnYOffset(current.getType()) - MAX_PUSH_UP_ROWS;
+            int pushedY = current.getY() - 1;
+
+            if (pushedY < minAllowedY
+                    || !isWithinTopBound(current.getBlocks(), pushedY)
+                    || !board.canPlace(current.getBlocks(), current.getX(), pushedY)) {
+                topOut();
+                return false;
+            }
             current.pushUp();
         }
+
         emitCue(SoundCue.GARBAGE_RISE);
         return true;
     }
@@ -693,33 +756,38 @@ public class GameSession {
         return false;
     }
 
-    public record GameResult(String displayText, Object rawValue, long elapsedMs) {
-        public GameResult(String displayText, Object rawValue) {
-            this(displayText, rawValue, 0L);
-        }
+    public long getCurrentTimeNs() {
+        return currentNow();
+    }
 
-        public long asSortValue() {
-            return (rawValue instanceof Number n) ? n.longValue() : 0L;
+    public GameResult getResult() {
+        long elapsed = timer.getElapsedMs();
+        if (ruleset == null) {
+            return new GameResult("", 0L, elapsed);
         }
+        GameResult base = ruleset.getResult();
+        if (base == null) {
+            return new GameResult("", 0L, elapsed);
+        }
+        long finalElapsed = (base.elapsedMs() > 0L) ? base.elapsedMs() : elapsed;
+        return new GameResult(base.displayText(), base.rawValue(), finalElapsed);
     }
 
     /* ========================== GETTERS ========================== */
-
     public Board getBoard()                { return board; }
     public ActivePiece getCurrentPiece()   { return current; }
     public TetrominoQueue getQueue()       { return queue; }
     public TetrominoType getHoldPiece()    { return holdSlot.getHeldType(); }
+    public int getTotalLines()             { return totalLines; }
     public GameMode getMode()              { return mode; }
     public ModeRuleset getRuleset()        { return ruleset; }
-    public InputBuffer getInputBuffer()    { return inputBuffer; }
     public GameTimer getTimer()            { return timer; }
     public GamePhase getPhase()            { return phase; }
+
     public int getCountdown()              { return countdown; }
-    public int getTotalLines()             { return totalLines; }
     public boolean isSpawning()            { return waitingToSpawn; }
     public boolean isWaitingForClearAnim() { return waitingForClearAnim; }
     public boolean isPaused()              { return phase == GamePhase.PAUSED; }
-    public boolean isGameOver()            { return phase == GamePhase.GAME_OVER; }
     public boolean isCleared()             { return phase == GamePhase.CLEARED; }
     public int[][] getLastLockedBlocks()   { return lastLockedBlocks; }
     public int getLastLockedX()            { return lastLockedX; }

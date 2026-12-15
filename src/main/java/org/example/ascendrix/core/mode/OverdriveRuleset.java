@@ -25,12 +25,12 @@ public class OverdriveRuleset extends BaseModeRuleset {
     public static final int SECTION_COUNT = 25;
     public static final long ROLL_DURATION_MS = 60_000L;
 
-    public static final long TORIKAN_500_MS = 180_000L;
+    public static final long TORIKAN_500_MS = 150_000L;
     public static final long TORIKAN_1000_MS = 300_000L;
-    public static final long TORIKAN_2000_MS = 480_000L;
-    public static final long GM_CLEAR_MAX_MS = 600_000L;
-    public static final long GOLD_GM_CLEAR_MAX_MS = 540_000L;
-    public static final int ROLL_LOCK_RESET_LIMIT = 8;
+    public static final long TORIKAN_2000_MS = 450_000L;
+    public static final long GM_CLEAR_MAX_MS = 510_000L;
+    public static final long GOLD_GM_CLEAR_MAX_MS = 420_000L;
+    public static final int ROLL_LOCK_RESET_LIMIT = 6;
 
     private static final int NORMAL_LOCK_RESET_LIMIT = 15;
     private static final long ROLL_DURATION_NS = ROLL_DURATION_MS * 1_000_000L;
@@ -48,6 +48,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
     private int currentSection = 0;
     private long sectionStartTimeNs = -1L;
     private long regretDisplayTime = -1L;
+    private int lastCueSection = -1;
 
     private boolean torikan500Checked = false;
     private boolean torikan1000Checked = false;
@@ -152,7 +153,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
 
         checkSectionTransition(eventNow, session);
         int sectionIdx = OverdriveTables.getSectionIndex(level);
-        OverdriveTables.applyGravity(gravity, level);
+        OverdriveTables.applyGravity(gravity);
         OverdriveTables.applySectionARE(are, sectionIdx);
         lockDelay.setLockNs(OverdriveTables.getSectionLockDelay(sectionIdx));
         lockDelay.setLockResetLimit(NORMAL_LOCK_RESET_LIMIT);
@@ -173,7 +174,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
 
         checkSectionTransition(eventNow, session);
         int sectionIdx = OverdriveTables.getSectionIndex(level);
-        OverdriveTables.applyGravity(gravity, level);
+        OverdriveTables.applyGravity(gravity);
         OverdriveTables.applySectionARE(are, sectionIdx);
         OverdriveTables.applySectionLockDelay(lockDelay, sectionIdx);
         syncHUDState(eventNow, session.getTimer().getElapsedMs(eventNow));
@@ -219,6 +220,17 @@ public class OverdriveRuleset extends BaseModeRuleset {
     /* ========================== SECTIONS, TORIKAN & ROLL ========================== */
 
     private void checkSectionTransition(long now, GameSession session) {
+        // 1. x99 warning cue (fires only if level lands on 099, 199, ..., 2499—skipped if jumped over)
+        if (currentSection < SECTION_COUNT
+                && level % 100 == 99
+                && lastCueSection < currentSection) {
+            lastCueSection = currentSection;
+            if (session != null) {
+                session.emitSoundCue(GameSession.SoundCue.LEVEL_99);
+            }
+        }
+
+        // 2. Section boundary transition (000 -> 100 -> ... -> 2500)
         int newSection = OverdriveTables.getSectionIndex(level);
         if (newSection <= currentSection) return;
 
@@ -248,7 +260,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
     private void applySectionPhysics(int sectionIdx) {
         OverdriveTables.applySectionARE(are, sectionIdx);
         OverdriveTables.applySectionHandling(config, sectionIdx);
-        OverdriveTables.applyGravity(gravity, level);
+        OverdriveTables.applyGravity(gravity);
         lockDelay.setLockNs(OverdriveTables.getSectionLockDelay(sectionIdx));
         lockDelay.setLockResetLimit(rollTriggered ? ROLL_LOCK_RESET_LIMIT : NORMAL_LOCK_RESET_LIMIT);
     }
@@ -325,6 +337,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
         applySectionPhysics(OverdriveTables.getSectionIndex(MAX_LEVEL));
 
         session.getTimer().pause(now);
+        session.emitSoundCue(GameSession.SoundCue.MODE_CLEAR);
         fadeMap.triggerBoardFade(Board.ROWS, RollPhase.INVISIBLE, now);
     }
 
@@ -417,6 +430,7 @@ public class OverdriveRuleset extends BaseModeRuleset {
         long now = currentNow();
         level = Math.clamp(targetLevel, 0, MAX_LEVEL);
         currentSection = OverdriveTables.getSectionIndex(level);
+        lastCueSection = currentSection - 1;
         sectionStartTimeNs = now;
         regretDisplayTime = -1L;
 
@@ -454,5 +468,9 @@ public class OverdriveRuleset extends BaseModeRuleset {
     @Override
     public int getSpeedLevel() {
         return OverdriveTables.getSpeedLevel(level);
+    }
+    @Override
+    public boolean isTorikanFailed() {
+        return timeLimitTriggered;
     }
 }

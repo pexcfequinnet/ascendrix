@@ -1,6 +1,6 @@
 package org.example.ascendrix.shell.nativebridge;
 
-import org.example.ascendrix.core.input.GameKey;
+import org.example.ascendrix.shell.input.GameKey;
 import org.example.ascendrix.core.profile.PlayerProfile;
 import org.example.ascendrix.shell.StorageAdapter;
 import org.example.ascendrix.core.profile.GraphicsBackend;
@@ -297,9 +297,7 @@ public final class Sdl3App {
             }
             openGamepads.clear();
 
-            if (screenManager.getAudioManager() != null) {
-                screenManager.getAudioManager().shutdown();
-            }
+            screenManager.getAudioManager().shutdown();
             SDL_DestroyRenderer.invokeExact(renderer);
             SDL_DestroyWindow.invokeExact(window);
             SDL_Quit.invokeExact();

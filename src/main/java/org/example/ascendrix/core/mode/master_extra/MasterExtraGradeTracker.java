@@ -48,8 +48,4 @@ public class MasterExtraGradeTracker {
     public String getDisplayGrade() {
         return currentGrade.label();
     }
-
-    public int getRegretCount() {
-        return regretCount;
-    }
 }

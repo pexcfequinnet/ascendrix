@@ -7,7 +7,6 @@ module org.example.ascendrix {
     exports org.example.ascendrix.shell.nativebridge;
 
     // Model (unchanged)
-    exports org.example.ascendrix.core.input;
     exports org.example.ascendrix.core.mechanics;
     exports org.example.ascendrix.core.mechanics.rotation;
     exports org.example.ascendrix.core.mode;
@@ -22,7 +21,6 @@ module org.example.ascendrix {
 
     // Gson reflection access
     opens org.example.ascendrix.core.profile to com.google.gson;
-    opens org.example.ascendrix.core.input to com.google.gson;
     exports org.example.ascendrix.core;
     exports org.example.ascendrix.shell;
     opens org.example.ascendrix.shell to com.google.gson;
@@ -32,4 +30,6 @@ module org.example.ascendrix {
     exports org.example.ascendrix.core.mode.overdrive;
     exports org.example.ascendrix.core.replay;
     opens org.example.ascendrix.core.replay to com.google.gson;
+    exports org.example.ascendrix.shell.input;
+    opens org.example.ascendrix.shell.input to com.google.gson;
 }

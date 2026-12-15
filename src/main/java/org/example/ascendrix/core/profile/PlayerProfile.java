@@ -1,6 +1,6 @@
 package org.example.ascendrix.core.profile;
 
-import org.example.ascendrix.core.input.KeyBindingConfig;
+import org.example.ascendrix.shell.input.KeyBindingConfig;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
 import org.example.ascendrix.core.mode.GameMode;
 
@@ -217,7 +217,7 @@ public class PlayerProfile {
 
     private static double clampVolume(double v) {
         if (Double.isNaN(v)) return 1.0;
-        return Math.max(0.0, Math.min(1.0, v));
+        return Math.clamp(v, 0.0, 1.0);
     }
 
     // Sub-config & leaderboard accessors

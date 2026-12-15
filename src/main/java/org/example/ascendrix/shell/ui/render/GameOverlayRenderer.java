@@ -59,11 +59,8 @@ public class GameOverlayRenderer {
 
     public void renderBanner(Sdl3UiRenderer ui, GamePhase phase, int countdown) {
         if (phase == null) return;
-        switch (phase) {
-            case COUNTDOWN -> renderCountdown(ui, countdown);
-            case GAME_OVER -> renderGameOver(ui);
-            case CLEARED   -> renderGameComplete(ui);
-            default        -> {}
+        if (phase == GamePhase.COUNTDOWN) {
+            renderCountdown(ui, countdown);
         }
     }
 

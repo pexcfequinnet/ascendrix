@@ -11,16 +11,16 @@ public class MasterSectionTracker {
     public record SectionData(int start, int end, double timeLimit, int minQuads) {}
 
     private static final SectionData[] SECTIONS = {
-            new SectionData(0,   70,  52.00, 3),
-            new SectionData(100, 170, 52.00, 3),
-            new SectionData(200, 270, 50.00, 3),
-            new SectionData(300, 370, 47.00, 3),
-            new SectionData(400, 470, 45.00, 3),
-            new SectionData(500, 570, 42.00, 3),
-            new SectionData(600, 670, 42.00, 3),
-            new SectionData(700, 770, 38.00, 3),
-            new SectionData(800, 870, 35.00, 3),
-            new SectionData(900, 999, -1.0,  6) // -1 = relies on lockedCoolTime
+            new SectionData(0,   70,  52.00, 1),
+            new SectionData(100, 170, 52.00, 1),
+            new SectionData(200, 270, 50.00, 1),
+            new SectionData(300, 370, 47.00, 1),
+            new SectionData(400, 470, 45.00, 1),
+            new SectionData(500, 570, 42.00, 1),
+            new SectionData(600, 670, 42.00, 1),
+            new SectionData(700, 770, 38.00, 1),
+            new SectionData(800, 870, 35.00, 1),
+            new SectionData(900, 999, -1.0,  5) // -1 = relies on lockedCoolTime
     };
 
     private static final double[] REGRET_LIMITS = {
@@ -34,25 +34,6 @@ public class MasterSectionTracker {
     private final boolean[] cools     = new boolean[SECTIONS.length];
     private final boolean[] regrets   = new boolean[SECTIONS.length];
     private double lockedCoolTime = -1.0;
-
-    public void evaluate(int level, double sectionTime, int quadsInSection) {
-        int idx = getSectionIndex(level);
-        if (idx == -1) return;
-
-        evaluated[idx] = true;
-        SectionData section = SECTIONS[idx];
-
-        if (sectionTime > REGRET_LIMITS[idx]) {
-            regrets[idx] = true;
-        }
-
-        boolean timeOk = section.timeLimit < 0 || sectionTime <= getCoolThreshold(idx);
-        boolean quadsOk = quadsInSection >= section.minQuads;
-        if (timeOk && quadsOk) {
-            cools[idx] = true;
-            lockedCoolTime = sectionTime + LOCKED_COOL_OFFSET_SEC;
-        }
-    }
 
     public SectionResult evaluateSection(int sectionIndex, double sectionTime) {
         if (sectionIndex < 0 || sectionIndex >= SECTIONS.length) {
@@ -91,24 +72,6 @@ public class MasterSectionTracker {
 
     public boolean hasRegret(int idx) {
         return idx >= 0 && idx < regrets.length && regrets[idx];
-    }
-
-    public int getCoolCount() {
-        int count = 0;
-        for (boolean c : cools) {
-            if (c) count++;
-        }
-        return count;
-    }
-
-    public int missedCools() {
-        int missed = 0;
-        for (int i = 0; i < SECTIONS.length; i++) {
-            if (evaluated[i] && !cools[i]) {
-                missed++;
-            }
-        }
-        return missed;
     }
 
     public boolean meetsInvisibleRequirements(double totalTime, MasterClassicGrade currentGrade) {

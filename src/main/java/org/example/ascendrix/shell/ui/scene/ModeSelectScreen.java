@@ -1,6 +1,6 @@
 package org.example.ascendrix.shell.ui.scene;
 
-import org.example.ascendrix.core.input.GameKey;
+import org.example.ascendrix.shell.input.GameKey;
 import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.profile.PlayerProfile;
 import org.example.ascendrix.shell.audio.AudioManager;
@@ -115,7 +115,7 @@ public final class ModeSelectScreen implements Screen {
             }
         }
         if (unlockedMasterModes.isEmpty()) {
-            unlockedMasterModes.add(MASTER_TIERS.get(0));
+            unlockedMasterModes.add(MASTER_TIERS.getFirst());
         }
     }
 

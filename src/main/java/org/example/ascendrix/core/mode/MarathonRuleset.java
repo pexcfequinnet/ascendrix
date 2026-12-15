@@ -25,16 +25,16 @@ public class MarathonRuleset extends BaseModeRuleset {
     private static final long LOCK_DELAY_NS        = 600_000_000L; // 600 ms
     private static final int  LOCK_RESET_LIMIT     = 15;
 
-    private static final long ARE_SPAWN_NS         = 100_000_000L; // 100 ms
-    private static final long ARE_LINE_CLEAR_NS    = 50_000_000L;  // 50 ms
-    private static final long CLEAR_ANIM_NS        = 150_000_000L; // 150 ms
+    private static final long ARE_SPAWN_NS         = 150_000_000L; // 100 ms
+    private static final long ARE_LINE_CLEAR_NS    = 100_000_000L;  // 50 ms
+    private static final long CLEAR_ANIM_NS        = 200_000_000L; // 150 ms
 
-    private static final long DEFAULT_DAS_NS       = 135_000_000L; // 135 ms (Lv 1-4)
-    private static final long DEFAULT_ARR_NS       = 33_000_000L;  // 33 ms  (Lv 1-4)
-    private static final long LV5_DAS_NS           = 122_000_000L; // 122 ms (Lv 5-11)
-    private static final long LV5_ARR_NS           = 25_000_000L;  // 25 ms  (Lv 5-11)
-    private static final long LV12_DAS_NS          = 110_000_000L; // 110 ms (Lv 12+)
-    private static final long LV12_ARR_NS          = 16_000_000L;  // 16 ms  (Lv 12+)
+    private static final long DEFAULT_DAS_NS       = 116_666_667L; // ~116.7 ms (7.0F, Lv 0-4)
+    private static final long DEFAULT_ARR_NS       = 25_000_000L;  // 25.0 ms   (1.5F, Lv 0-4)
+    private static final long LV6_DAS_NS           = 108_333_333L; // ~108.3 ms (6.5F, Lv 5-14)
+    private static final long LV6_ARR_NS           = 20_833_333L;  // ~20.8 ms  (1.25F, Lv 5-14)
+    private static final long LV12_DAS_NS          = 100_000_000L; // 100.0 ms  (6.0F, Lv 15+)
+    private static final long LV12_ARR_NS          = 20_833_333L;  // ~20.8 ms  (1.25F, Lv 15+)
     private static final int  SDF_DIVISOR          = 20;
 
     private static final double[] GRAVITY_SECONDS  = computeGravityTable();
@@ -151,9 +151,9 @@ public class MarathonRuleset extends BaseModeRuleset {
         if (newLevel >= 12) {
             config.setDasNs(Math.min(baseDasNs, LV12_DAS_NS));
             config.setArrNs(Math.min(baseArrNs, LV12_ARR_NS));
-        } else if (newLevel >= 5) {
-            config.setDasNs(Math.min(baseDasNs, LV5_DAS_NS));
-            config.setArrNs(Math.min(baseArrNs, LV5_ARR_NS));
+        } else if (newLevel >= 6) {
+            config.setDasNs(Math.min(baseDasNs, LV6_DAS_NS));
+            config.setArrNs(Math.min(baseArrNs, LV6_ARR_NS));
         } else {
             config.setDasNs(baseDasNs);
             config.setArrNs(baseArrNs);
@@ -208,7 +208,7 @@ public class MarathonRuleset extends BaseModeRuleset {
             boolean leveledUp = newLevel > level;
             level = newLevel;
             onLevelChanged(level);
-            if (leveledUp && session != null && linesCleared < targetLines) {
+            if (leveledUp && linesCleared < targetLines) {
                 session.emitSoundCue(GameSession.SoundCue.LEVEL_UP);
             }
         }
@@ -322,11 +322,9 @@ public class MarathonRuleset extends BaseModeRuleset {
     }
 
     public int getLinesCleared() { return linesCleared; }
-    public int getTargetLines()  { return targetLines; }
+
     public int getLevel()        { return level; }
     public long getScore()       { return score; }
-    public int getCombo()        { return combo; }
-    public int getB2bStreak()    { return b2bActive ? b2bStreak : 0; }
 
     @Override
     public RollPhase getRollPhase() {

@@ -21,7 +21,7 @@ public final class ReplayData {
     private final List<ReplayEvent> events;
     private final List<PiecePlacement> placements;
 
-    /** Legacy/intermediate constructor used by ReplayRecorder before GameEndScreen stamps the final outcome. */
+    /** Legacy/intermediate constructor used by ReplayRecorder before GameEndOverlay stamps the final outcome. */
     public ReplayData(String replayId,
                       String playerName,
                       long recordedAtEpochMs,

@@ -50,21 +50,4 @@ public enum MasterExtraGrade implements RollPhase.GradeScale {
         }
         return values()[nextIdx];
     }
-
-    public MasterExtraGrade previousGrade() {
-        int prevIdx = Math.max(0, ordinal() - 1);
-        return values()[prevIdx];
-    }
-
-    public static MasterExtraGrade fromLabel(String label) {
-        if (label == null || label.isBlank()) return S1;
-        String trimmed = label.trim();
-        if (trimmed.equalsIgnoreCase("GM")) return GM;
-        for (MasterExtraGrade grade : values()) {
-            if (grade.label.equalsIgnoreCase(trimmed)) {
-                return grade;
-            }
-        }
-        return S1;
-    }
 }

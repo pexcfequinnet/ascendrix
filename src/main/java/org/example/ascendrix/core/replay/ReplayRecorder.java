@@ -1,6 +1,6 @@
 package org.example.ascendrix.core.replay;
 
-import org.example.ascendrix.core.input.KeyBindingConfig.InputAction;
+import org.example.ascendrix.shell.input.KeyBindingConfig.InputAction;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
 import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.piece.TetrominoType;

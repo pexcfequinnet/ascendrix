@@ -211,11 +211,11 @@ public class UltraRuleset extends BaseModeRuleset {
     }
 
     private double getComboMultiplier(int currentCombo) {
-        return logBase(currentCombo + 1, COMBO_LOG_BASE) + 1.0;
+        return logBase(currentCombo + 1) + 1.0;
     }
 
-    private static double logBase(double value, double base) {
-        return Math.log(value) / Math.log(base);
+    private static double logBase(double value) {
+        return Math.log(value) / Math.log(UltraRuleset.COMBO_LOG_BASE);
     }
 
     public static int getB2BTier(int streak) {

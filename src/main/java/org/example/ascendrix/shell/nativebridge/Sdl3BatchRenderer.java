@@ -14,13 +14,11 @@ public final class Sdl3BatchRenderer implements Sdl3UiRenderer {
     private static final float BASE_GLYPH_PX = 8.0f;
 
     private final MemorySegment renderer;
-    private final Arena frameArena;
     private final MemorySegment rectBuf;
     private final ViewportTransform viewport = new ViewportTransform();
 
     public Sdl3BatchRenderer(MemorySegment renderer, Arena hostArena) {
         this.renderer = renderer;
-        this.frameArena = hostArena;
         this.rectBuf = hostArena.allocate(SDL_FRECT_LAYOUT);
     }
 

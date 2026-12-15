@@ -54,7 +54,6 @@ public class HUDState {
     public void setGradeProgress(double gradeProgress) {
         this.gradeProgress = Math.clamp(gradeProgress, 0.0, 1.0);
     }
-    public double getGradeProgress() { return gradeProgress; }
 
     public void setRollActive(boolean rollActive) { this.rollActive = rollActive; }
     public boolean isRollActive()                  { return rollActive; }

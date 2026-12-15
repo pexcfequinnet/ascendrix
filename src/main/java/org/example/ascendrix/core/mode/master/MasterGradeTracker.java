@@ -3,7 +3,7 @@ package org.example.ascendrix.core.mode.master;
 import org.example.ascendrix.core.mechanics.rotation.SpinType;
 import org.example.ascendrix.core.mode.RollPhase;
 
-public class GradeTracker {
+public class MasterGradeTracker {
 
     private static final double[][] LINE_CLEAR_VALUES = {
             {0.1, 0.2, 0.4, 0.6}, // NORMAL
@@ -81,13 +81,11 @@ public class GradeTracker {
     }
 
     private double computeComboBonus(int lines) {
-        if (lines >= 2 && combo > 1) {
-            return comboBonus;
-        } else {
+        if (lines < 2 || combo <= 1) {
             combo++;
             comboBonus = Math.min(comboBonus + COMBO_BONUS_STEP, MAX_COMBO_BONUS);
-            return comboBonus;
         }
+        return comboBonus;
     }
 
     public void resetCombo() {
@@ -98,13 +96,6 @@ public class GradeTracker {
     public void addGradeValue(double amount) {
         this.grade += amount;
         updateGrade(rollPhase);
-    }
-
-    public void addRollGrade(double amount) {
-        if (canAdvanceRollGrade()) {
-            this.rollGrade += amount;
-            updateGrade(rollPhase);
-        }
     }
 
     public void applyRegret() {
@@ -159,16 +150,6 @@ public class GradeTracker {
         return currentRollGrade; // Displays MK ("MasterK") at 1.2+
     }
 
-    public double getCurrentFloor() {
-        if (rollPhase == RollPhase.NORMAL || !canAdvanceRollGrade()) {
-            return getFloor(MasterClassicGrade.values(), currentGrade);
-        }
-        if (rollGrade < RollGrade.MK.threshold()) {
-            return 0.0;
-        }
-        return getFloor(RollGrade.values(), currentRollGrade);
-    }
-
     public double getProgressToNextGrade() {
         updateGrade(rollPhase);
         if (rollPhase == RollPhase.NORMAL || !canAdvanceRollGrade()) {
@@ -210,10 +191,6 @@ public class GradeTracker {
     }
 
     public MasterClassicGrade getCurrentGrade()      { return currentGrade; }
-    public RollGrade getCurrentRollGrade()    { return currentRollGrade; }
-    public RollPhase getRollPhase()           { return rollPhase; }
     public double getGrade()                  { return grade; }
-    public double getGradeValue()             { return grade; }
-    public double getRollGrade()              { return rollGrade; }
     public int getCombo()                     { return combo; }
 }

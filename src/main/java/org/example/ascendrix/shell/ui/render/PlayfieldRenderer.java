@@ -42,8 +42,8 @@ public class PlayfieldRenderer {
     public void renderBoard(Sdl3UiRenderer ui, Board board, BoardRenderContext ctx) {
         ui.fillRect(OFFSET_X, TOP_PANEL, BOARD_W, BOARD_H, 0x090C12FF);
 
-        boolean hidden = (ctx != null && ctx.invisible);
-        boolean hasFadeMap = (board.getFadeMap() != null);
+        boolean hidden = (ctx != null && ctx.invisible());
+        boolean hasFadeMap = (board.getFadeMap() != null) || (ctx != null && ctx.alphaProvider() != null);
 
         for (int y = HIDDEN_ROWS; y < Board.ROWS; y++) {
             float screenY = TOP_PANEL + (y - HIDDEN_ROWS) * TILE;
@@ -51,14 +51,20 @@ public class PlayfieldRenderer {
             for (int x = 0; x < Board.COLS; x++) {
                 float screenX = OFFSET_X + x * TILE;
 
-                if (board.isGarbageCell(y, x)) {
-                    drawBlock(ui, screenX, screenY, TILE, GARBAGE_COLOR, 1.0f);
-                } else if ((!hidden || hasFadeMap) && board.getCell(y, x) != null) {
+                boolean isGarbage = board.isGarbageCell(y, x);
+                boolean occupied = isGarbage || board.getCell(y, x) != null;
+
+                if (occupied && (!hidden || hasFadeMap)) {
                     float alpha = (ctx != null) ? (float) ctx.getAlpha(x, y) : 1.0f;
                     if (alpha > 0.01f) {
-                        int fill = board.isBoneCell(y, x)
-                                ? BONE_COLOR
-                                : getPieceColor(board.getCell(y, x));
+                        int fill;
+                        if (isGarbage) {
+                            fill = GARBAGE_COLOR;
+                        } else if (board.isBoneCell(y, x)) {
+                            fill = BONE_COLOR;
+                        } else {
+                            fill = getPieceColor(board.getCell(y, x));
+                        }
                         drawBlock(ui, screenX, screenY, TILE, fill, alpha);
                     }
                 }

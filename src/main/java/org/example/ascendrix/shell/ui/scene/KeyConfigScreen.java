@@ -1,9 +1,9 @@
 package org.example.ascendrix.shell.ui.scene;
 
 import org.example.ascendrix.shell.StorageAdapter;
-import org.example.ascendrix.core.input.GameKey;
-import org.example.ascendrix.core.input.KeyBindingConfig;
-import org.example.ascendrix.core.input.KeyBindingConfig.InputAction;
+import org.example.ascendrix.shell.input.GameKey;
+import org.example.ascendrix.shell.input.KeyBindingConfig;
+import org.example.ascendrix.shell.input.KeyBindingConfig.InputAction;
 import org.example.ascendrix.shell.audio.AudioManager;
 import org.example.ascendrix.shell.audio.SoundEffect;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer;
@@ -12,7 +12,6 @@ import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
 public final class KeyConfigScreen implements Screen {
 
     private static final int ACCENT_ORANGE = 0xFB923CFF;
-    private static final int LISTENING_BG  = 0x7C2D12FF;
     private static final int SLOTS         = KeyBindingConfig.MAX_SLOTS; // 3
 
     private final KeyBindingConfig bindingConfig;
@@ -26,7 +25,7 @@ public final class KeyConfigScreen implements Screen {
     private InputAction listeningAction = null;
     private int listeningSlot = -1;
 
-    // 0 .. (actions.length * SLOTS - 1) = action/slot badges
+    // 0 ... (actions.length * SLOTS - 1) = action/slot badges
     // actions.length * SLOTS = RESET DEFAULTS, +1 = SAVE & RETURN
     private int focusedIndex = 0;
     private float mouseX = -1f;
@@ -206,9 +205,9 @@ public final class KeyConfigScreen implements Screen {
         boolean hoverBack = !isListening() && Sdl3UiRenderer.hitTest(mouseX, mouseY, backBtnX, backBtnY, backBtnW, backBtnH);
 
         drawFittedButton(ui, "RESET DEFAULTS", resetBtnX, resetBtnY, resetBtnW, resetBtnH,
-                0x334155FF, hoverReset, focusedIndex == resetIdx, 15f);
+                0x334155FF, hoverReset, focusedIndex == resetIdx);
         drawFittedButton(ui, "SAVE & RETURN", backBtnX, backBtnY, backBtnW, backBtnH,
-                0xC2410CFF, hoverBack, focusedIndex == backIdx, 15f);
+                0xC2410CFF, hoverBack, focusedIndex == backIdx);
     }
 
     /* ========================== INPUT & REBINDING ========================== */
@@ -476,14 +475,13 @@ public final class KeyConfigScreen implements Screen {
                                          float vh,
                                          int fillRgba,
                                          boolean hovered,
-                                         boolean focused,
-                                         float maxFontPx) {
+                                         boolean focused) {
         int bg = hovered ? Sdl3UiRenderer.brighten(fillRgba, 0.14f) : fillRgba;
         ui.fillRect(vx, vy, vw, vh, bg);
         int border = (focused || hovered) ? Sdl3UiRenderer.TEXT_PRIMARY : Sdl3UiRenderer.BORDER_SUBTLE;
         ui.strokeRect(vx, vy, vw, vh, focused ? 2.0f : 1.0f, border);
 
         drawFittedText(ui, label, vx + vw * 0.5f, vy + vh * 0.5f,
-                Math.max(10f, vw - 24f), maxFontPx, Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
+                Math.max(10f, vw - 24f), (float) 15.0, Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
     }
 }

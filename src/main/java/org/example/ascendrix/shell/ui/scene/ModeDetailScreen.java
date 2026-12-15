@@ -1,6 +1,6 @@
 package org.example.ascendrix.shell.ui.scene;
 
-import org.example.ascendrix.core.input.GameKey;
+import org.example.ascendrix.shell.input.GameKey;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
 import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.profile.PlayerProfile;

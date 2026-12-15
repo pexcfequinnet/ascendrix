@@ -49,16 +49,6 @@ public class ARETimer {
 
     /* ========================== SPEED OVERRIDES ========================== */
 
-    public void setOverride(int speedLevel, long spawnNs, long lineClearNs) {
-        spawnOverrides.put(speedLevel, spawnNs);
-        lineClearOverrides.put(speedLevel, lineClearNs);
-    }
-
-    public void applySpeedLevel(int speedLevel) {
-        this.spawnDelayNs = spawnOverrides.getOrDefault(speedLevel, baseSpawnDelayNs);
-        this.lineClearDelayNs = lineClearOverrides.getOrDefault(speedLevel, baseLineClearDelayNs);
-    }
-
     public void clearOverrides() {
         spawnOverrides.clear();
         lineClearOverrides.clear();
@@ -75,12 +65,12 @@ public class ARETimer {
     public void setLineClearDelayNs(long lineClearDelayNs) {
         this.lineClearDelayNs = lineClearDelayNs;
     }
-
+    public long getCurrentDelayNs() {
+        if (areStartTime == -1L) return 0L;
+        return isLineClear ? lineClearDelayNs : spawnDelayNs;
+    }
     public void setClearAnimNs(long clearAnimNs) {
         this.clearAnimNs = clearAnimNs;
     }
-
-    public long getSpawnDelayNs()     { return spawnDelayNs; }
-    public long getLineClearDelayNs() { return lineClearDelayNs; }
     public long getClearAnimNs()      { return clearAnimNs; }
 }

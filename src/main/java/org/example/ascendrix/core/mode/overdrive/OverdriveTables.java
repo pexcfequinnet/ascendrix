@@ -144,29 +144,29 @@ public final class OverdriveTables {
         lockDelay.setLockResetLimit(getSectionLockResetLimit(sectionIdx));
     }
 
-    public static void applyGravity(GravityModel gravity, int level) {
+    public static void applyGravity(GravityModel gravity) {
         if (gravity == null) return;
         gravity.setG(20.0);
     }
 
     private static final long[] SECTION_LOCK_DELAY = {
-            // Tier 1: 0000-0499 (350ms -> 330ms)
-            350_000_000L, 345_000_000L, 340_000_000L, 335_000_000L, 330_000_000L, // 0-4
+            // Tier 1: 0000-0499 (400ms -> 384ms)
+            400_000_000L, 396_000_000L, 392_000_000L, 388_000_000L, 384_000_000L, // 0-4
 
-            // Spike 1 (Lv 500 Torikan pass): -55ms (275ms -> 259ms)
-            275_000_000L, 271_000_000L, 267_000_000L, 263_000_000L, 259_000_000L, // 5-9
+            // Spike 1 (Lv 500 Torikan pass): -24ms (360ms -> 348ms)
+            360_000_000L, 357_000_000L, 354_000_000L, 351_000_000L, 348_000_000L, // 5-9
 
-            // Spike 2 (Lv 1000 Torikan pass): -54ms (205ms -> 193ms)
-            205_000_000L, 202_000_000L, 199_000_000L, 196_000_000L, 193_000_000L, // 10-14
+            // Spike 2 (Lv 1000 Torikan pass): -38ms (310ms -> 298ms)
+            310_000_000L, 307_000_000L, 304_000_000L, 301_000_000L, 298_000_000L, // 10-14
 
-            // Spike 3 (Lv 1500 phase): -43ms (150ms -> 142ms)
-            150_000_000L, 148_000_000L, 146_000_000L, 144_000_000L, 142_000_000L, // 15-19
+            // Spike 3 (Lv 1500 phase): -58ms (240ms -> 228ms)
+            240_000_000L, 237_000_000L, 234_000_000L, 231_000_000L, 228_000_000L, // 15-19
 
-            // Spike 4 (Lv 2000 Torikan pass): -27ms (115ms -> 107ms)
-            115_000_000L, 113_000_000L, 111_000_000L, 109_000_000L, 107_000_000L, // 20-24
+            // Spike 4 (Lv 2000 Torikan pass): -88ms (140ms -> 132ms)
+            140_000_000L, 138_000_000L, 136_000_000L, 134_000_000L, 132_000_000L, // 20-24
 
-            // Level 2500 Credit Roll floor: 100ms
-            100_000_000L                                                          // 25 (Roll)
+            // Level 2500 Credit Roll floor: 125ms
+            125_000_000L                                                          // 25 (Roll)
     };
 
     public static long getSectionLockDelay(int sectionIdx) {
@@ -174,19 +174,15 @@ public final class OverdriveTables {
     }
 
     private static final long[] SECTION_REGRET_SECONDS = {
-            60, 58, 56, 53, 50, // 0-4   (000-499)
-            45, 42, 38, 35, 32, // 5-9   (500-999)
-            30, 29, 28, 27, 26, // 10-14 (1000-1499)
-            25, 25, 24, 24, 23, // 15-19 (1500-1999)
-            23, 22, 22, 21, 20  // 20-24 (2000-2499)
+            49, 47, 45, 43, 41, // 0-4   (000-499)   -> sum = 225s
+            49, 47, 45, 43, 41, // 5-9   (500-999)   -> sum = 225s
+            27, 26, 25, 24, 23, // 10-14 (1000-1499) -> sum = 125s
+            22, 21, 20, 19, 18, // 15-19 (1500-1999) -> sum = 100s
+            -1, -1, -1, -1, -1  // 20-24 (2000-2499) -> No regret limit
     };
 
 
     /* ========================== GARBAGE & FADE PHASES ========================== */
-
-    public static long getGarbageInterval(int level) {
-        return getGarbageInterval(level, level >= 2500);
-    }
 
     public static long getGarbageInterval(int level, boolean rollActive) {
         // Lv 2500 Roll: Invisible + rising garbage survival (only after board wipe finishes)
@@ -224,7 +220,10 @@ public final class OverdriveTables {
         return result;
     }
 
-    public static long getFadeDelayNs(int sectionIdx) {
-        return getFadeEntry(sectionIdx).delayNs();
+    public static double getRegretLimitSeconds(int sectionIndex) {
+        if (sectionIndex < 0 || sectionIndex >= SECTION_REGRET_SECONDS.length) {
+            return -1.0;
+        }
+        return SECTION_REGRET_SECONDS[sectionIndex];
     }
 }

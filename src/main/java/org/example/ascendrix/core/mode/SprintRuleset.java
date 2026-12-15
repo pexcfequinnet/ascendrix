@@ -119,15 +119,8 @@ public class SprintRuleset extends BaseModeRuleset {
     }
 
     @Override
-    public boolean supportsPerfectClear() {
-        return true;
-    }
-
-    @Override
     public GameResult getResult() {
         return new GameResult("", finalTimeMs, finalTimeMs);
     }
     public int getLinesCleared() { return linesCleared; }
-    public int getTargetLines()  { return targetLines; }
-    public int getB2bStreak()    { return b2bActive ? b2bStreak : 0; }
 }

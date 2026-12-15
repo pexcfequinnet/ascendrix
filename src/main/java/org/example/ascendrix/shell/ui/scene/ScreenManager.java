@@ -1,7 +1,7 @@
 package org.example.ascendrix.shell.ui.scene;
 
-import org.example.ascendrix.core.input.InputController;
-import org.example.ascendrix.core.input.KeyBindingConfig;
+import org.example.ascendrix.shell.input.InputController;
+import org.example.ascendrix.shell.input.KeyBindingConfig;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
 import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.mode.SprintRuleset;
@@ -126,8 +126,12 @@ public final class ScreenManager implements ScreenRouter {
         if (audioManager != null) {
             audioManager.stopBgm();
         }
+        setScreen(createGameEndOverlay(mode, session, completedReplay));
+    }
 
-        GameResult result = session.getRuleset().getResult();
+    @Override
+    public GameEndOverlay createGameEndOverlay(GameMode mode, GameSession session, ReplayData completedReplay) {
+        GameResult result = session.getResult();
         long elapsedMs = (result != null && result.elapsedMs() > 0L)
                 ? result.elapsedMs()
                 : session.getTimer().getElapsedMs();
@@ -137,19 +141,17 @@ public final class ScreenManager implements ScreenRouter {
             pps = (sprint.getPiecesPlaced() * 1000.0) / elapsedMs;
         }
 
-        boolean isClear = session.isCleared();
-        setScreen(new GameEndScreen(
+        return new GameEndOverlay(
                 pps,
+                session.getTotalLines(),
                 this,
                 playerProfile,
                 storageAdapter,
                 mode,
-                isClear,
-                result != null ? result.displayText() : "",
-                result != null ? result.asSortValue() : 0L,
-                elapsedMs,
+                session.isCleared(),
+                result,
                 completedReplay
-        ));
+        );
     }
 
     @Override

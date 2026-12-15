@@ -2,7 +2,6 @@ package org.example.ascendrix.core.mode.master;
 
 import org.example.ascendrix.core.mode.RollPhase;
 
-import java.util.Optional;
 
 public enum RollGrade implements RollPhase.GradeScale {
     MK("MasterK", 1.4),
@@ -27,15 +26,5 @@ public enum RollGrade implements RollPhase.GradeScale {
     @Override
     public double threshold() {
         return this.threshold;
-    }
-
-    public static Optional<RollGrade> fromLabel(String label) {
-        if (label == null || label.isBlank()) return Optional.empty();
-        for (RollGrade grade : values()) {
-            if (grade.label.equalsIgnoreCase(label.trim())) {
-                return Optional.of(grade);
-            }
-        }
-        return Optional.empty();
     }
 }

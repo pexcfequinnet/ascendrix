@@ -38,10 +38,6 @@ public enum GraphicsBackend {
         this.renderDriverHint = renderDriverHint;
     }
 
-    public String getDisplayName() {
-        return displayName;
-    }
-
     public String getDisplayName(boolean isWindows) {
         return normalizeForOs(isWindows).displayName;
     }

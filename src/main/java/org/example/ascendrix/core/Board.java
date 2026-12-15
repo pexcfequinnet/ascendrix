@@ -57,31 +57,6 @@ public class Board {
         }
     }
 
-    /**
-     * Computes the resting Y coordinate directly from column heights (bottom-up placement).
-     * Returns Integer.MIN_VALUE if the piece cannot legally rest on the board (top-out or out of bounds).
-     */
-    public int findBottomUpLandingY(int[][] shape, int targetX, int minAllowedY) {
-        int landingY = ROWS - 1;
-
-        for (int[] p : shape) {
-            int x = targetX + p[0];
-            if (x < 0 || x >= COLS) {
-                return Integer.MIN_VALUE;
-            }
-            int maxOriginYForCol = (highestOccupiedRow[x] - 1) - p[1];
-            if (maxOriginYForCol < landingY) {
-                landingY = maxOriginYForCol;
-            }
-        }
-
-        if (landingY < minAllowedY || !canPlace(shape, targetX, landingY)) {
-            return Integer.MIN_VALUE;
-        }
-
-        return landingY;
-    }
-
     public boolean canPlace(int[][] shape, int targetX, int targetY) {
         for (int[] p : shape) {
             int x = targetX + p[0];

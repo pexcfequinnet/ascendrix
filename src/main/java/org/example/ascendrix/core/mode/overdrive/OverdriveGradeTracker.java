@@ -6,42 +6,67 @@ public class OverdriveGradeTracker {
 
     private OverdriveGrade currentGrade = OverdriveGrade.G1;
     private boolean rollCleared = false;
+    private int regretCount = 0;
 
     public void onSectionPass() {
-        if (currentGrade.ordinal() < OverdriveGrade.S20.ordinal()) {
+        OverdriveGrade cap = getMaxAllowedGrade();
+        if (currentGrade.ordinal() < cap.ordinal()) {
             currentGrade = currentGrade.next();
         }
-    }
-
-    public void onRollCleared(long clear2500TimeMs) {
-        rollCleared = true;
-        if (currentGrade.ordinal() >= OverdriveGrade.S25.ordinal()) {
-            currentGrade = (clear2500TimeMs <= OverdriveRuleset.GOLD_GM_CLEAR_MAX_MS)
-                    ? OverdriveGrade.GM_S
-                    : (clear2500TimeMs <= OverdriveRuleset.GM_CLEAR_MAX_MS)
-                    ? OverdriveGrade.GM
-                    : currentGrade;
-        }
+        clampToCap();
     }
 
     public void onRegret() {
+        regretCount++;
         OverdriveGrade[] grades = OverdriveGrade.values();
         currentGrade = (currentGrade.ordinal() > 0)
                 ? grades[currentGrade.ordinal() - 1]
                 : OverdriveGrade.G1;
+        clampToCap();
+    }
+
+    public void onRollCleared(long clear2500TimeMs) {
+        rollCleared = true;
+
+        if (regretCount == 0 && currentGrade.ordinal() >= OverdriveGrade.M.ordinal()) {
+            if (clear2500TimeMs >= 0L && clear2500TimeMs <= OverdriveRuleset.GOLD_GM_CLEAR_MAX_MS) {
+                currentGrade = OverdriveGrade.GM_S;
+            } else if (clear2500TimeMs >= 0L && clear2500TimeMs <= OverdriveRuleset.GM_CLEAR_MAX_MS) {
+                currentGrade = OverdriveGrade.GM;
+            } else {
+                currentGrade = OverdriveGrade.M;
+            }
+        } else {
+            clampToCap();
+        }
+    }
+
+    private OverdriveGrade getMaxAllowedGrade() {
+        boolean hasRegret = regretCount > 0;
+        if (hasRegret && !rollCleared) {
+            return OverdriveGrade.S25;
+        }
+        if (hasRegret || !rollCleared) {
+            return OverdriveGrade.M;
+        }
+        return OverdriveGrade.GM_S;
+    }
+
+    private void clampToCap() {
+        OverdriveGrade cap = getMaxAllowedGrade();
+        if (currentGrade.ordinal() > cap.ordinal()) {
+            currentGrade = cap;
+        }
     }
 
     public void reset() {
         currentGrade = OverdriveGrade.G1;
         rollCleared = false;
+        regretCount = 0;
     }
 
     public String getDisplayGrade() {
         return currentGrade.label;
-    }
-
-    public OverdriveGrade getCurrentGrade() {
-        return currentGrade;
     }
 
     public int getSortRank() {
@@ -50,9 +75,5 @@ public class OverdriveGradeTracker {
 
     public boolean isRollCleared() {
         return rollCleared;
-    }
-
-    public boolean isMaxGrade() {
-        return currentGrade.isMax();
     }
 }

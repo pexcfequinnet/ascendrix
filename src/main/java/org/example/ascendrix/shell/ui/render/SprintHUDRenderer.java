@@ -50,6 +50,6 @@ public class SprintHUDRenderer extends BaseHUDRenderer {
                 PPS_CYAN, Align.RIGHT);
 
         // Shared Bottom Timer Section
-        drawCardTimer(ui, "TIME", elapsedMs, Sdl3UiRenderer.TEXT_PRIMARY);
+        drawCardTimer(ui, elapsedMs);
     }
 }

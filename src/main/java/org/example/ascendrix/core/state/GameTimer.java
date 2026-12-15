@@ -26,10 +26,6 @@ public class GameTimer {
         }
     }
 
-    public void resume() {
-        start(System.nanoTime());
-    }
-
     public void resume(long nowNs) {
         start(nowNs);
     }

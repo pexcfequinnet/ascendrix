@@ -150,11 +150,11 @@ public class AudioTrackAssigner extends JFrame {
         JButton clearBtn = makeButton("Unassign", new Color(0x7F, 0x1D, 0x1D), FG_TEXT);
         JButton refreshBtn = makeButton("Refresh", new Color(0x33, 0x41, 0x55), FG_TEXT);
 
-        assignBtn.addActionListener(e -> bgmPanel.promptAndAssignSelected());
-        previewBtn.addActionListener(e -> bgmPanel.previewSelected(false));
-        stopBtn.addActionListener(e -> stopPreview());
-        clearBtn.addActionListener(e -> bgmPanel.clearSelected());
-        refreshBtn.addActionListener(e -> {
+        assignBtn.addActionListener(_ -> bgmPanel.promptAndAssignSelected());
+        previewBtn.addActionListener(_ -> bgmPanel.previewSelected(false));
+        stopBtn.addActionListener(_ -> stopPreview());
+        clearBtn.addActionListener(_ -> bgmPanel.clearSelected());
+        refreshBtn.addActionListener(_ -> {
             loopConfig.reload();
             bgmPanel.refreshAll();
             syncTimingEditorFromSelection();
@@ -493,7 +493,7 @@ public class AudioTrackAssigner extends JFrame {
             try (AudioInputStream in = rawIn) {
                 AudioFormat base = in.getFormat();
                 float rate = base.getSampleRate() > 0 ? base.getSampleRate() : 44100f;
-                int ch = Math.min(2, Math.max(1, base.getChannels()));
+                int ch = Math.clamp(base.getChannels(), 1, 2);
                 AudioFormat pcm = new AudioFormat(
                         AudioFormat.Encoding.PCM_SIGNED,
                         rate,
@@ -709,7 +709,7 @@ public class AudioTrackAssigner extends JFrame {
                         if (viewRow < 0) return false;
                         int modelRow = table.convertRowIndexToModel(viewRow);
                         BgmSlot slot = model.getSlot(modelRow);
-                        if (assignWavFile(slot, files.get(0))) {
+                        if (assignWavFile(slot, files.getFirst())) {
                             model.fireTableRowsUpdated(modelRow, modelRow);
                             return true;
                         }

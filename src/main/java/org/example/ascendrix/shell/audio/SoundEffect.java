@@ -46,6 +46,7 @@ public enum SoundEffect {
     LEVEL_99("level_99"),
     LEVEL_UP("level_up"),
     SECTION_CLEAR("section_clear"),
+    COOL("cool"),
     REGRET("regret"),
     GARBAGE_RISE("garbage_rise"),
     ROLL_START("roll_start"),
@@ -55,7 +56,7 @@ public enum SoundEffect {
     GO("go"),
     MODE_CLEAR("mode_clear"),
     GAME_OVER("game_over"),
-
+    STAT_REVEAL("stat_reveal"),
     // UI Navigation
     UI_HOVER("ui_hover"),
     UI_CLICK("ui_click"),

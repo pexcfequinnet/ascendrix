@@ -8,9 +8,6 @@ import org.example.ascendrix.core.state.GameSession;
 
 public class GameRenderer implements GameplayRenderer {
 
-    public static final float TILE         = PlayfieldRenderer.TILE;
-    public static final int   VISIBLE_ROWS = PlayfieldRenderer.VISIBLE_ROWS;
-    public static final int   HIDDEN_ROWS  = PlayfieldRenderer.HIDDEN_ROWS;
     public static final float OFFSET_X     = PlayfieldRenderer.OFFSET_X;
     public static final float RIGHT_X      = PlayfieldRenderer.RIGHT_X;
     public static final float TOP_PANEL    = PlayfieldRenderer.TOP_PANEL;
@@ -29,7 +26,7 @@ public class GameRenderer implements GameplayRenderer {
         ModeRuleset ruleset = session.getRuleset();
         boolean decolor = ruleset != null && ruleset.isDecolorActive();
 
-        BoardRenderContext ctx = buildBoardContext(board, ruleset);
+        BoardRenderContext ctx = buildBoardContext(board, ruleset, session.isCleared());
         playfieldRenderer.renderBoard(ui, board, ctx);
 
         ActivePiece current = session.getCurrentPiece();
@@ -52,11 +49,13 @@ public class GameRenderer implements GameplayRenderer {
         overlayRenderer.renderBanner(ui, session.getPhase(), session.getCountdown());
     }
 
-    private BoardRenderContext buildBoardContext(Board board, ModeRuleset ruleset) {
-        FadeMap fadeMap = (ruleset != null) ? ruleset.getFadeMap() : null;
+    private BoardRenderContext buildBoardContext(Board board, ModeRuleset ruleset, boolean cleared) {
+        FadeMap fadeMap = (ruleset != null && ruleset.getFadeMap() != null)
+                ? ruleset.getFadeMap()
+                : board.getFadeMap();
         BoardRenderContext.CellAlphaProvider alphaProvider =
                 (fadeMap != null) ? fadeMap::getAlpha : null;
-        boolean invisible = (ruleset != null) && ruleset.isInvisible();
+        boolean invisible = !cleared && (ruleset != null) && ruleset.isInvisible();
         return new BoardRenderContext(board.getRawGrid(), alphaProvider, invisible);
     }
 }

@@ -190,9 +190,8 @@ public class MasterExtraRuleset extends BaseModeRuleset {
     }
 
     private void checkSectionTransition(GameSession session, long elapsedNs, long now) {
+        // 1. x99 warning cue (fires only if level lands on 099, 199, ..., 1499—skipped if jumped over)
         int currentSection = level / 100;
-
-        // x99 warning cue (fires once per section at 099, 199, ..., 1499 before crossing x00)
         if (currentSection < MasterExtraTables.SECTION_COUNT
                 && level % 100 == 99
                 && lastCueSection < currentSection) {
@@ -236,7 +235,7 @@ public class MasterExtraRuleset extends BaseModeRuleset {
         rollStartTime = now;
         session.getTimer().pause(now);
         garbageSpawner.reset();
-        session.emitSoundCue(GameSession.SoundCue.ROLL_START);
+        session.emitSoundCue(GameSession.SoundCue.MODE_CLEAR);
 
         currentSpdLv = MasterExtraTables.getSpeedLevel(MAX_LEVEL);
         applySectionPhysics(MasterExtraTables.getSectionIndex(MAX_LEVEL));
@@ -255,7 +254,7 @@ public class MasterExtraRuleset extends BaseModeRuleset {
     }
 
     private void applySectionPhysics(int sectionIdx) {
-        MasterExtraTables.applyGravity(gravity, level);
+        MasterExtraTables.applyGravity(gravity);
         MasterExtraTables.applySectionARE(are, sectionIdx);
         MasterExtraTables.applySectionHandling(handlingConfig, sectionIdx);
         lockDelay.setLockNs(MasterExtraTables.getSectionLockDelay(sectionIdx));
@@ -341,4 +340,8 @@ public class MasterExtraRuleset extends BaseModeRuleset {
         return currentSpdLv;
     }
 
+    @Override
+    public boolean isTorikanFailed() {
+        return timeLimitTriggered;
+    }
 }

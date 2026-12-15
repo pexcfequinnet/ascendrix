@@ -37,7 +37,6 @@ public final class Sdl3Native {
     public static final int SDL_EVENT_GAMEPAD_BUTTON_UP    = 0x652;
     public static final int SDL_EVENT_GAMEPAD_ADDED        = 0x653;
     public static final int SDL_EVENT_GAMEPAD_REMOVED      = 0x654;
-    public static final int SDL_EVENT_GAMEPAD_REMAPPED     = 0x655;
 
     // SDL_BlendMode & VSync
     public static final int SDL_BLENDMODE_BLEND = 0x00000001;

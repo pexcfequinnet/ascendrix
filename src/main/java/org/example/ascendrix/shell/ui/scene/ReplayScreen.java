@@ -1,6 +1,6 @@
 package org.example.ascendrix.shell.ui.scene;
 
-import org.example.ascendrix.core.input.GameKey;
+import org.example.ascendrix.shell.input.GameKey;
 import org.example.ascendrix.core.replay.ReplayMetadata;
 import org.example.ascendrix.shell.StorageAdapter;
 import org.example.ascendrix.shell.ui.render.BaseHUDRenderer;

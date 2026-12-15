@@ -27,10 +27,6 @@ public class FadeMap {
     // TODO: FIND A WAY TO RECORD PIECES, THEN FADE BOTTOM UP
     /* ========================== NON-WIPING FADING ========================== */
 
-    public void activateFading(long now, long fadingDelayNs) {
-        activateFading(now, fadingDelayNs, FADING_DURATION_NS);
-    }
-
     public void activateFading(long now, long fadingDelayNs, long fadingDurationNs) {
         this.phase = RollPhase.FADING;
         this.fadingBoard = false;
@@ -57,9 +53,10 @@ public class FadeMap {
 
     /* ========================== BOARD WIPE FADE ========================== */
 
+
     public void triggerBoardFade(int totalRows, RollPhase currentPhase, long now) {
         this.pendingRollPhase = (currentPhase != null) ? currentPhase : RollPhase.NORMAL;
-        this.phase = RollPhase.NORMAL; // Reveal existing blocks while wiping bottom-to-top
+        this.phase = RollPhase.NORMAL; // Keep blocks visible during the bottom-to-top wipe
         this.fadingBoard = true;
         this.fadeRow = totalRows - 1;
         this.lastFadeTime = now;
@@ -68,6 +65,8 @@ public class FadeMap {
         this.customFadingDurationNs = FADING_DURATION_NS;
         clearSpawnTimes();
     }
+
+
 
     public void updateBoardFade(long now, TetrominoType[][] board) {
         this.currentFrameTime = now;
@@ -85,7 +84,7 @@ public class FadeMap {
 
         if (fadeRow < 0) {
             fadingBoard = false;
-            this.phase = pendingRollPhase; // Activate INVISIBLE / FADING only AFTER board is wiped
+            this.phase = pendingRollPhase;
             boardFadeCompleteTime = now;
         }
     }
@@ -127,13 +126,6 @@ public class FadeMap {
     }
 
     /* ========================== ROW OPERATIONS & RESET ========================== */
-
-    public void shiftRows(int clearedRow) {
-        for (int y = clearedRow; y > 0; y--) {
-            System.arraycopy(spawnTimes[y - 1], 0, spawnTimes[y], 0, Board.COLS);
-        }
-        Arrays.fill(spawnTimes[0], 0L);
-    }
 
     public void shiftRowsUp() {
         for (int y = 0; y < Board.ROWS - 1; y++) {

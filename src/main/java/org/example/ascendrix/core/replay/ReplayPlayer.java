@@ -1,22 +1,22 @@
 package org.example.ascendrix.core.replay;
 
-import org.example.ascendrix.core.input.InputBuffer;
-import org.example.ascendrix.core.input.KeyBindingConfig.InputAction;
 import org.example.ascendrix.core.mechanics.rotation.RotationDirection;
 import org.example.ascendrix.core.piece.TetrominoType;
 import org.example.ascendrix.core.state.GameSession;
+import org.example.ascendrix.shell.input.KeyBindingConfig.InputAction;
 
 import java.util.List;
 import java.util.Objects;
 
 public final class ReplayPlayer {
+    private static final long COUNTDOWN_OFFSET_NS = 2_000_000_000L;
+
     private final ReplayData replay;
     private int cursor = 0;
     private long startSimNs = -1L;
-    private static final long COUNTDOWN_OFFSET_NS = 2_000_000_000L;
+
     private boolean lastWasLeft = true;
     private RotationDirection lastRotationHeld = RotationDirection.NONE;
-
     private boolean left;
     private boolean right;
     private boolean softDrop;
@@ -45,48 +45,53 @@ public final class ReplayPlayer {
         this.hold = false;
     }
 
-    public void feedUpTo(long simNowNs, GameSession session, InputBuffer buffer) {
-        if (startSimNs < 0L || buffer == null || session == null) return;
+    /** Executes all recorded input edges up to simNowNs directly on GameSession. */
+    public void feedUpTo(long simNowNs, GameSession session) {
+        if (startSimNs < 0L || session == null) return;
 
         long elapsedNs = Math.max(0L, simNowNs - startSimNs);
         List<ReplayEvent> events = replay.getEvents();
 
         while (cursor < events.size()) {
             ReplayEvent ev = events.get(cursor);
-            if (ev.getOffsetNs() > elapsedNs) break;
+            if (ev.offsetNs() > elapsedNs) break;
 
-            long exactTs = startSimNs + ev.getOffsetNs();
-            if (ev.getKind() == EventKind.ACTION_DOWN) {
-                applyDown(ev.getAction(), exactTs, buffer);
+            long exactTs = startSimNs + ev.offsetNs();
+            if (ev.kind() == EventKind.ACTION_DOWN) {
+                applyDown(ev.action(), exactTs, session);
             } else {
-                applyUp(ev.getAction(), buffer);
+                applyUp(ev.action(), session);
             }
             cursor++;
         }
     }
+
     public long getTotalDurationNs() {
         List<ReplayEvent> events = replay.getEvents();
-        long lastEventNs = events.isEmpty() ? 0L : events.getLast().getOffsetNs();
+        long lastEventNs = events.isEmpty() ? 0L : events.getLast().offsetNs();
         long gameplayNs = replay.getDurationMs() * 1_000_000L;
         long total = (gameplayNs > 0L) ? (gameplayNs + COUNTDOWN_OFFSET_NS) : lastEventNs;
         return Math.max(total, lastEventNs);
     }
 
-    private void applyDown(InputAction action, long ts, InputBuffer buffer) {
+    private void applyDown(InputAction action, long ts, GameSession session) {
         if (action == null) return;
+        boolean playable = session.getPhase().isPlayable();
+        boolean canAct = session.canControlPiece();
+
         switch (action) {
             case LEFT -> {
                 if (!left) {
                     left = true;
                     lastWasLeft = true;
-                    buffer.enqueueAction(InputAction.LEFT, ts);
+                    if (playable && canAct) session.move(-1, ts);
                 }
             }
             case RIGHT -> {
                 if (!right) {
                     right = true;
                     lastWasLeft = false;
-                    buffer.enqueueAction(InputAction.RIGHT, ts);
+                    if (playable && canAct) session.move(1, ts);
                 }
             }
             case SOFT_DROP -> softDrop = true;
@@ -94,43 +99,43 @@ public final class ReplayPlayer {
                 if (!rotateCCW) {
                     rotateCCW = true;
                     lastRotationHeld = RotationDirection.CCW;
-                    buffer.setHeldRotation(getHeldIRS(), ts);
-                    buffer.enqueueAction(InputAction.ROTATE_CCW, ts);
+                    session.setHeldIRS(getHeldIRS());
+                    if (playable && canAct) session.rotate(RotationDirection.CCW, ts);
                 }
             }
             case ROTATE_CW -> {
                 if (!rotateCW) {
                     rotateCW = true;
                     lastRotationHeld = RotationDirection.CW;
-                    buffer.setHeldRotation(getHeldIRS(), ts);
-                    buffer.enqueueAction(InputAction.ROTATE_CW, ts);
+                    session.setHeldIRS(getHeldIRS());
+                    if (playable && canAct) session.rotate(RotationDirection.CW, ts);
                 }
             }
             case ROTATE_180 -> {
                 if (!rotate180) {
                     rotate180 = true;
                     lastRotationHeld = RotationDirection.FLIP;
-                    buffer.setHeldRotation(getHeldIRS(), ts);
-                    buffer.enqueueAction(InputAction.ROTATE_180, ts);
+                    session.setHeldIRS(getHeldIRS());
+                    if (playable && canAct) session.rotate(RotationDirection.FLIP, ts);
                 }
             }
             case HOLD -> {
                 if (!hold) {
                     hold = true;
-                    buffer.bufferHold();
-                    buffer.enqueueAction(InputAction.HOLD, ts);
+                    session.setHoldHeld(true);
+                    if (playable && canAct) session.hold(ts);
                 }
             }
             case HARD_DROP -> {
                 if (!hardDrop) {
                     hardDrop = true;
-                    buffer.enqueueAction(InputAction.HARD_DROP, ts);
+                    if (playable && canAct) session.hardDrop(ts);
                 }
             }
         }
     }
 
-    private void applyUp(InputAction action, InputBuffer buffer) {
+    private void applyUp(InputAction action, GameSession session) {
         if (action == null) return;
         switch (action) {
             case LEFT -> left = false;
@@ -138,19 +143,19 @@ public final class ReplayPlayer {
             case SOFT_DROP -> softDrop = false;
             case ROTATE_CCW -> {
                 rotateCCW = false;
-                if (getHeldIRS() == null) buffer.clearRotation();
+                session.setHeldIRS(getHeldIRS());
             }
             case ROTATE_CW -> {
                 rotateCW = false;
-                if (getHeldIRS() == null) buffer.clearRotation();
+                session.setHeldIRS(getHeldIRS());
             }
             case ROTATE_180 -> {
                 rotate180 = false;
-                if (getHeldIRS() == null) buffer.clearRotation();
+                session.setHeldIRS(getHeldIRS());
             }
             case HOLD -> {
                 hold = false;
-                buffer.clearHold();
+                session.setHoldHeld(false);
             }
             case HARD_DROP -> hardDrop = false;
         }
@@ -158,16 +163,23 @@ public final class ReplayPlayer {
 
     private RotationDirection getHeldIRS() {
         int heldCount = (rotateCW ? 1 : 0) + (rotateCCW ? 1 : 0) + (rotate180 ? 1 : 0);
-        if (heldCount == 0) return null;
-        if (heldCount > 1) {
-            if (lastRotationHeld == RotationDirection.CW && rotateCW) return RotationDirection.CW;
-            if (lastRotationHeld == RotationDirection.CCW && rotateCCW) return RotationDirection.CCW;
-            if (lastRotationHeld == RotationDirection.FLIP && rotate180) return RotationDirection.FLIP;
+        if (heldCount == 0) return RotationDirection.NONE;
+        if (heldCount > 1 && isRotationHeld(lastRotationHeld)) {
+            return lastRotationHeld;
         }
         if (rotate180) return RotationDirection.FLIP;
         if (rotateCW) return RotationDirection.CW;
         if (rotateCCW) return RotationDirection.CCW;
-        return null;
+        return RotationDirection.NONE;
+    }
+
+    private boolean isRotationHeld(RotationDirection dir) {
+        return switch (dir) {
+            case CW -> rotateCW;
+            case CCW -> rotateCCW;
+            case FLIP -> rotate180;
+            case NONE -> false;
+        };
     }
 
     private static boolean isSessionActive(GameSession session) {
@@ -190,13 +202,14 @@ public final class ReplayPlayer {
         List<PiecePlacement> placements = replay.getPlacements();
         if (pieceIndex < 0 || pieceIndex >= placements.size()) return true;
         PiecePlacement expected = placements.get(pieceIndex);
-        return expected.getType() == type
-                && expected.getX() == x
-                && expected.getY() == y
-                && expected.getRotation() == rotation;
+        return expected.type() == type
+                && expected.x() == x
+                && expected.y() == y
+                && expected.rotation() == rotation;
     }
-    public ReplayData getReplay()   { return replay; }
-    public boolean isFinished()     { return cursor >= replay.getEvents().size(); }
+
+    public ReplayData getReplay() { return replay; }
+    public boolean isFinished()   { return cursor >= replay.getEvents().size(); }
 
     public float getProgressRatio(long simNowNs) {
         if (startSimNs < 0L) return 0f;

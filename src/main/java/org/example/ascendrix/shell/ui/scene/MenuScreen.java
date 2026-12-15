@@ -1,6 +1,6 @@
 package org.example.ascendrix.shell.ui.scene;
 
-import org.example.ascendrix.core.input.GameKey;
+import org.example.ascendrix.shell.input.GameKey;
 import org.example.ascendrix.core.profile.PlayerProfile;
 import org.example.ascendrix.shell.audio.AudioManager;
 import org.example.ascendrix.shell.audio.SoundEffect;
@@ -24,7 +24,7 @@ public final class MenuScreen implements Screen {
     private static final List<MenuItem> MENU_ITEMS = List.of(
             new MenuItem("PLAY", "SELECT GAME MODE & START RUN", Sdl3UiRenderer.ACCENT_CYAN, false),
             new MenuItem("REPLAY", "WATCH & MANAGE SAVED RUNS", 0xF59E0BFF, false),
-            new MenuItem("SETTINGS", "CONTROLS, HANDLING (DAS/ARR) & AUDIO", Sdl3UiRenderer.ACCENT_BLUE, false),
+            new MenuItem("SETTINGS", "CONTROLS, GRAPHIC & AUDIO", Sdl3UiRenderer.ACCENT_BLUE, false),
             new MenuItem("EXIT", "QUIT ASCENDRIX", Sdl3UiRenderer.ACCENT_RED, false)
     );
 
@@ -171,13 +171,13 @@ public final class MenuScreen implements Screen {
                     }
                 }
                 goldFlashRemainingNs = 800_000_000L;
-                showStatus("ALL MODES UNLOCKED!", 2_200_000_000L);
+                showStatus();
                 if (audioManager != null) {
                     audioManager.playSe(SoundEffect.MODE_CLEAR);
                 }
             }
         } else {
-            konamiIndex = (key == KONAMI_SEQUENCE.get(0)) ? 1 : 0;
+            konamiIndex = (key == KONAMI_SEQUENCE.getFirst()) ? 1 : 0;
         }
 
         // 2. Vertical Menu Navigation
@@ -239,9 +239,9 @@ public final class MenuScreen implements Screen {
         }
     }
 
-    private void showStatus(String message, long durationNs) {
-        this.statusMessage = message;
-        this.statusRemainingNs = durationNs;
+    private void showStatus() {
+        this.statusMessage = "ALL MODES UNLOCKED!";
+        this.statusRemainingNs = 2200000000L;
     }
 
     private void playUiClick() {

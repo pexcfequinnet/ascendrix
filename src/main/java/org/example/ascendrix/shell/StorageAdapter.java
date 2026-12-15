@@ -4,8 +4,8 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.ToNumberPolicy;
 import com.google.gson.reflect.TypeToken;
-import org.example.ascendrix.core.input.KeyBindingConfig;
-import org.example.ascendrix.core.input.KeyBindingConfig.InputAction;
+import org.example.ascendrix.shell.input.KeyBindingConfig;
+import org.example.ascendrix.shell.input.KeyBindingConfig.InputAction;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
 import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.piece.TetrominoType;
@@ -451,9 +451,9 @@ public class StorageAdapter {
             for (int i = 0; i < events.size(); i++) {
                 ReplayEvent ev = events.get(i);
                 Map<String, Object> m = new LinkedHashMap<>();
-                m.put("t", ev.getOffsetNs());
-                m.put("k", ev.getKind().name());
-                m.put("a", ev.getAction().name());
+                m.put("t", ev.offsetNs());
+                m.put("k", ev.kind().name());
+                m.put("a", ev.action().name());
                 sb.append("    ").append(COMPACT_GSON.toJson(m));
                 if (i + 1 < events.size()) sb.append(',');
                 sb.append('\n');
@@ -469,14 +469,14 @@ public class StorageAdapter {
             for (int i = 0; i < placements.size(); i++) {
                 PiecePlacement p = placements.get(i);
                 Map<String, Object> m = new LinkedHashMap<>();
-                m.put("i", p.getPieceIndex());
-                m.put("t", p.getOffsetMs());
-                m.put("p", p.getType().name());
-                m.put("x", p.getX());
-                m.put("y", p.getY());
-                m.put("r", p.getRotation());
-                m.put("c", p.getCells());
-                m.put("l", p.getLinesCleared());
+                m.put("i", p.pieceIndex());
+                m.put("t", p.offsetMs());
+                m.put("p", p.type().name());
+                m.put("x", p.x());
+                m.put("y", p.y());
+                m.put("r", p.rotation());
+                m.put("c", p.cells());
+                m.put("l", p.linesCleared());
                 sb.append("    ").append(COMPACT_GSON.toJson(m));
                 if (i + 1 < placements.size()) sb.append(',');
                 sb.append('\n');

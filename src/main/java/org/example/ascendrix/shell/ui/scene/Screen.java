@@ -1,6 +1,6 @@
 package org.example.ascendrix.shell.ui.scene;
 
-import org.example.ascendrix.core.input.GameKey;
+import org.example.ascendrix.shell.input.GameKey;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer;
 
 public interface Screen {

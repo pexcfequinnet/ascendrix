@@ -11,7 +11,7 @@ import org.example.ascendrix.core.mechanics.MovementProcessor;
 import org.example.ascendrix.core.mechanics.rotation.SRS;
 import org.example.ascendrix.core.mechanics.rotation.RotationSystem;
 import org.example.ascendrix.core.mechanics.rotation.SpinType;
-import org.example.ascendrix.core.mode.master.GradeTracker;
+import org.example.ascendrix.core.mode.master.MasterGradeTracker;
 import org.example.ascendrix.core.mode.master.MasterClassicGrade;
 import org.example.ascendrix.core.mode.master.MasterSectionTracker;
 import org.example.ascendrix.core.mode.master.MasterTables;
@@ -25,12 +25,10 @@ public class MasterRuleset extends BaseModeRuleset {
     public static final int MAX_LEVEL = 999;
     private static final int LOCK_RESET_LIMIT = 15;
     private static final long ROLL_DURATION_NS = 60_000_000_000L;
-    private static final long BANNER_DISPLAY_DURATION_NS = 3_000_000_000L;
-    private static final long BANNER_FADE_WINDOW_NS = 500_000_000L;
     private static final double NORMAL_CLEAR_BONUS = 1.0;
 
     private final HandlingConfig handlingConfig;
-    private final GradeTracker gradeTracker = new GradeTracker();
+    private final MasterGradeTracker masterGradeTracker = new MasterGradeTracker();
     private final MasterSectionTracker sectionTracker = new MasterSectionTracker();
     private final FadeMap fadeMap = new FadeMap();
 
@@ -43,10 +41,12 @@ public class MasterRuleset extends BaseModeRuleset {
     private boolean gravityAtFloor = false;
     private boolean gravityAtCeiling = false;
 
-    // COOL / REGRET banner timers
+    // Section timer & COOL / REGRET state
+    private double sectionStartTimeSeconds = 0.0;
     private int lastEvaluatedSection = -1;
     private long coolDisplayTime = -1L;
     private long regretDisplayTime = -1L;
+    private static final long BORDER_FLASH_DURATION_NS = 650_000_000L; // Flash border on COOLs/REGRETs
 
     // Roll state
     private RollPhase masterRollPhase = RollPhase.NORMAL;
@@ -55,7 +55,6 @@ public class MasterRuleset extends BaseModeRuleset {
     private boolean rollBoardAnimComplete = false;
     private long lastNowNs = 1_000_000_000L;
     private int lastCueSection = -1; // tracks which section (0..9) already fired its x99 cue
-    private int completedSections = 0; // increments on every 100-level section clear (1..9)
     private MasterRuleset(HandlingConfig handlingConfig,
                           MovementProcessor handling,
                           GravityModel gravity,
@@ -171,7 +170,7 @@ public class MasterRuleset extends BaseModeRuleset {
         checkSectionTransition(prevLevel, elapsedSeconds, eventNow, session);
 
         if (lines <= 0) {
-            gradeTracker.resetCombo();
+            masterGradeTracker.resetCombo();
             syncHUDState(eventNow, session.getTimer().getElapsedMs(eventNow));
             return;
         }
@@ -179,8 +178,8 @@ public class MasterRuleset extends BaseModeRuleset {
         checkRollTransition(session, elapsedSeconds, eventNow);
 
         int gradeTier = Math.clamp((speedLevel + 2) / 3, 1, 4);
-        gradeTracker.decay(gradeTier, masterRollPhase);
-        gradeTracker.calculate(lines, spin, gradeTier, masterRollPhase);
+        masterGradeTracker.decay(gradeTier, masterRollPhase);
+        masterGradeTracker.calculate(lines, spin, gradeTier, masterRollPhase);
 
         syncHUDState(eventNow, session.getTimer().getElapsedMs(eventNow));
     }
@@ -194,26 +193,32 @@ public class MasterRuleset extends BaseModeRuleset {
     }
 
     private void checkSectionTransition(int prevLevel, double elapsedSeconds, long now, GameSession session) {
+        if (sectionStartTimeSeconds < 0.0) {
+            sectionStartTimeSeconds = elapsedSeconds;
+        }
+
         int prevSection = prevLevel / 100;
         int currentSection = level / 100;
 
-        // 1. x99 warning cue (fires at 99, 199, ..., 899, and 998 before 999)
+        // 1. x99 warning cue (fires only if level actually lands on 99, 199, ..., 899, or 998)
         int stopLevel = (prevSection == 9) ? 998 : (prevSection * 100 + 99);
-        if (level >= stopLevel && lastCueSection < prevSection) {
+        if (level == stopLevel && lastCueSection < prevSection) {
             lastCueSection = prevSection;
             session.emitSoundCue(GameSession.SoundCue.LEVEL_99);
         }
 
-        // 2. Evaluate COOL / REGRET at x80 mark once per section
-        if (level % 100 >= 80 && lastEvaluatedSection < currentSection) {
+        // 2. Evaluate COOL / REGRET at x85 mark once per section using section elapsed time
+        if (level % 100 >= 85 && lastEvaluatedSection < currentSection) {
             lastEvaluatedSection = currentSection;
+            double sectionElapsedSeconds = Math.max(0.0, elapsedSeconds - sectionStartTimeSeconds);
             MasterSectionTracker.SectionResult result =
-                    sectionTracker.evaluateSection(currentSection, elapsedSeconds);
+                    sectionTracker.evaluateSection(currentSection, sectionElapsedSeconds);
 
             if (result == MasterSectionTracker.SectionResult.COOL) {
                 coolDisplayTime = now;
                 gravityAtFloor = false;
                 gravityAtCeiling = true;
+                session.emitSoundCue(GameSession.SoundCue.COOL);
 
                 coolOffset++;
                 int updated = computeEffectiveSpeedLevel();
@@ -223,9 +228,10 @@ public class MasterRuleset extends BaseModeRuleset {
                 }
             } else if (result == MasterSectionTracker.SectionResult.REGRET) {
                 regretDisplayTime = now;
-                gradeTracker.applyRegret();
+                masterGradeTracker.applyRegret();
                 gravityAtFloor = true;
                 gravityAtCeiling = false;
+                session.emitSoundCue(GameSession.SoundCue.REGRET);
 
                 coolOffset = Math.max(0, coolOffset - 1);
                 int updated = computeEffectiveSpeedLevel();
@@ -239,8 +245,8 @@ public class MasterRuleset extends BaseModeRuleset {
         // 3. Section boundary transition (000 -> 100 -> ... -> 900)
         if (currentSection > lastSection) {
             lastSection = currentSection;
-            completedSections++;
             sectionStartLevel = currentSection * 100;
+            sectionStartTimeSeconds = elapsedSeconds; // Start timer for the new section
             gravityAtFloor = false;
             gravityAtCeiling = false;
 
@@ -269,20 +275,20 @@ public class MasterRuleset extends BaseModeRuleset {
         rollTriggered = true;
         rollBoardAnimComplete = false;
         rollStartTime = now;
-        session.emitSoundCue(GameSession.SoundCue.SECTION_CLEAR);
+        session.emitSoundCue(GameSession.SoundCue.MODE_CLEAR);
 
-        gradeTracker.addGradeValue(NORMAL_CLEAR_BONUS);
+        masterGradeTracker.addGradeValue(NORMAL_CLEAR_BONUS);
 
         RollPhase newPhase = sectionTracker.meetsInvisibleRequirements(
                 elapsedSeconds,
-                gradeTracker.getCurrentGrade()
+                masterGradeTracker.getCurrentGrade()
         ) ? RollPhase.INVISIBLE : RollPhase.FADING;
 
-        double overflow = gradeTracker.getGradeOverflow();
+        double overflow = masterGradeTracker.getGradeOverflow();
 
         session.getTimer().pause(now);
         masterRollPhase = newPhase;
-        gradeTracker.setPhase(newPhase, overflow);
+        masterGradeTracker.setPhase(newPhase, overflow);
         fadeMap.triggerBoardFade(Board.ROWS, newPhase, now);
     }
 
@@ -294,11 +300,11 @@ public class MasterRuleset extends BaseModeRuleset {
     }
 
     private void onRollComplete(GameSession session) {
-        double overflow = gradeTracker.getGradeOverflow();
+        double overflow = masterGradeTracker.getGradeOverflow();
         if (masterRollPhase == RollPhase.INVISIBLE) {
-            gradeTracker.addGradeValue(1.5 + overflow);
+            masterGradeTracker.addGradeValue(1.5 + overflow);
         } else {
-            gradeTracker.addGradeValue(0.75 + overflow);
+            masterGradeTracker.addGradeValue(0.75 + overflow);
         }
         fadeMap.resetFadeStatus();
         session.clearGame();
@@ -311,24 +317,21 @@ public class MasterRuleset extends BaseModeRuleset {
         int sectionStart = (displayLevel / 100) * 100;
         int sectionEnd = Math.min(sectionStart + 100, MAX_LEVEL);
 
-        hudState.updateStats(displayLevel, sectionEnd, gradeTracker.getDisplayGrade(), elapsedMs);
-        hudState.setGradeProgress(gradeTracker.getProgressToNextGrade());
-        hudState.setCombo(gradeTracker.getCombo());
+        hudState.updateStats(displayLevel, sectionEnd, masterGradeTracker.getDisplayGrade(), elapsedMs);
+        hudState.setGradeProgress(masterGradeTracker.getProgressToNextGrade());
+        hudState.setCombo(masterGradeTracker.getCombo());
         hudState.setRollActive(masterRollPhase != RollPhase.NORMAL);
-        hudState.setCoolAlpha(computeBannerAlpha(coolDisplayTime, now));
-        hudState.setRegretAlpha(computeBannerAlpha(regretDisplayTime, now));
+        hudState.setCoolAlpha(computeFlashAlpha(coolDisplayTime, now));
+        hudState.setRegretAlpha(computeFlashAlpha(regretDisplayTime, now));
     }
 
-    private double computeBannerAlpha(long startTimeNs, long nowNs) {
+    private double computeFlashAlpha(long startTimeNs, long nowNs) {
         if (startTimeNs < 0L || nowNs <= 0L) return 0.0;
         long elapsed = nowNs - startTimeNs;
-        if (elapsed < 0L || elapsed >= BANNER_DISPLAY_DURATION_NS) return 0.0;
+        if (elapsed < 0L || elapsed >= BORDER_FLASH_DURATION_NS) return 0.0;
 
-        long fadeStart = BANNER_DISPLAY_DURATION_NS - BANNER_FADE_WINDOW_NS;
-        if (elapsed > fadeStart) {
-            return 1.0 - (double) (elapsed - fadeStart) / BANNER_FADE_WINDOW_NS;
-        }
-        return 1.0;
+        double t = 1.0 - ((double) elapsed / BORDER_FLASH_DURATION_NS);
+        return t * t; // Smooth single-pulse decay
     }
 
     private long currentNow() {
@@ -346,7 +349,7 @@ public class MasterRuleset extends BaseModeRuleset {
 
     @Override
     public RollPhase getRollPhase() {
-        return fadeMap != null ? fadeMap.getRollPhase() : RollPhase.NORMAL;
+        return fadeMap.getRollPhase();
     }
 
     @Override
@@ -361,7 +364,7 @@ public class MasterRuleset extends BaseModeRuleset {
 
     @Override
     public GameResult getResult() {
-        RollPhase.GradeScale active = gradeTracker.getActiveGrade();
+        RollPhase.GradeScale active = masterGradeTracker.getActiveGrade();
         long baseSortValue = 0L;
 
         if (active instanceof MasterClassicGrade mg) {
@@ -371,7 +374,7 @@ public class MasterRuleset extends BaseModeRuleset {
         }
 
         long sortValue = (baseSortValue * 1000L) + this.level;
-        return new GameResult(gradeTracker.getDisplayGrade(), sortValue);
+        return new GameResult(masterGradeTracker.getDisplayGrade(), sortValue);
     }
 
     @Override
@@ -379,9 +382,9 @@ public class MasterRuleset extends BaseModeRuleset {
         level = Math.clamp(targetLevel, 0, MAX_LEVEL);
         sectionStartLevel = (level / 100) * 100;
         lastSection = level / 100;
-        completedSections = lastSection;
         lastCueSection = lastSection - 1;
         lastEvaluatedSection = lastSection - 1;
+        sectionStartTimeSeconds = -1.0;
         coolOffset = 0;
         speedLevel = computeEffectiveSpeedLevel();
         applySpeedLevelPhysics(level - sectionStartLevel);

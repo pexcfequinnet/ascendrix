@@ -56,10 +56,6 @@ public final class BgmLoopConfig {
         public static final TrackConfig DEFAULT =
                 new TrackConfig(null, 0.0, TimeUnitOption.MS, 0.0, TimeUnitOption.MS);
 
-        public TrackConfig(String filePath, double loopStart, TimeUnitOption unit) {
-            this(filePath, 0.0, TimeUnitOption.MS, loopStart, unit);
-        }
-
         public TrackConfig {
             if (filePath != null && filePath.isBlank()) {
                 filePath = null;
@@ -78,9 +74,6 @@ public final class BgmLoopConfig {
             }
         }
 
-        public TimeUnitOption unit() {
-            return loopUnit;
-        }
 
         public boolean isDefault() {
             return filePath == null
@@ -116,10 +109,6 @@ public final class BgmLoopConfig {
 
         public double convertLoopTo(TimeUnitOption targetUnit, double sampleRate) {
             return convertValue(loopStart, loopUnit, targetUnit, sampleRate);
-        }
-
-        public double convertTo(TimeUnitOption targetUnit, double sampleRate) {
-            return convertLoopTo(targetUnit, sampleRate);
         }
 
         public String formatStartDisplay() {

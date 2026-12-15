@@ -41,8 +41,8 @@ public class TgmHUDRenderer extends BaseHUDRenderer {
         // Shared Bottom Timer Section
         drawElapsedCardTimer(ui, hud, timer, now);
 
-        // 3. Bottom-Board REGRET Banner
-        SectionGradeHUDModule.renderRegretBanner(ui, hud);
+        // 3. Single Playfield Border Flash (Green = COOL, Red = REGRET)
+        SectionGradeHUDModule.renderBoardBorderFlash(ui, hud);
     }
 
     private void renderTgmClearCallout(Sdl3UiRenderer ui, HUDState hud, long now) {

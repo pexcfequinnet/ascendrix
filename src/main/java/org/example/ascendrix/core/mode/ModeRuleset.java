@@ -50,4 +50,7 @@ public interface ModeRuleset {
     default int getSpeedLevel() { return 1; }
     default RollPhase getRollPhase() { return RollPhase.NORMAL; }
     default void debugSetLevel(int level) {}
+    default boolean isTorikanFailed() {
+        return false;
+    }
 }

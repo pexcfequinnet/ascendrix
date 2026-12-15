@@ -47,8 +47,8 @@ public enum BgmTrack {
 
     /**
      * Returns true when the current BGM should fade out over 1.0s ahead of an upcoming track change:
-     * - Marathon: halfway through the goal before the next track (e.g., 73 lines before Lv 8 / 80 lines)
-     * - Master / Master Extra / Overdrive: at x80 when the next 100-level section switches BGM
+     * - Marathon: halfway through the goal before the next track
+     * - Master / Master Extra / Overdrive: at x70 when the next 100-level section enters a new major BGM tier
      */
     public static boolean shouldFadeOutBeforeTransition(GameMode mode,
                                                         int level,
@@ -62,20 +62,20 @@ public enum BgmTrack {
 
         if (mode == GameMode.MARATHON) {
             if (current == MARATHON_1 && lines >= 73) return true;
-            if (current == MARATHON_2 && lines >= 143) return true;
-            return false;
+            return current == MARATHON_2 && lines >= 143;
         }
 
         if (mode == GameMode.MASTER || mode == GameMode.MASTER_EXTRA || mode == GameMode.OVERDRIVE) {
-            if (level % 100 < 80) return false;
+            if (level % 100 < 70) return false;
 
             int nextSectionLevel = ((level / 100) + 1) * 100;
+            int nextSpeedLevel = Math.min(speedLevel + 1, 10);
             boolean nextIsRoll = (mode == GameMode.MASTER && nextSectionLevel >= 1000);
 
             BgmTrack upcoming = resolve(
                     mode,
                     nextSectionLevel,
-                    speedLevel + 1,
+                    nextSpeedLevel,
                     nextIsRoll,
                     nextIsRoll ? RollPhase.FADING : rollPhase
             );
@@ -105,7 +105,7 @@ public enum BgmTrack {
                             : MASTER_ROLL_FADING;
                 }
                 if (speedLevel >= 8 || level >= 700) yield MASTER_3;
-                if (speedLevel == 6 || level >= 500) yield MASTER_2;
+                if (speedLevel >= 6 || level >= 500) yield MASTER_2;
                 yield MASTER_1;
             }
 
