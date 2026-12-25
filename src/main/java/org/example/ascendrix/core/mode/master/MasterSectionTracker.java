@@ -29,16 +29,13 @@ public class MasterSectionTracker {
 
     private static final double INVISIBLE_MAX_TOTAL_SEC = 510.0;
 
-    private final boolean[] evaluated = new boolean[SECTIONS.length];
     private final boolean[] cools     = new boolean[SECTIONS.length];
-    private final boolean[] regrets   = new boolean[SECTIONS.length];
 
     public SectionResult evaluateSection(int sectionIndex, double sectionTime, int quadsInSection) {
         if (sectionIndex < 0 || sectionIndex >= SECTIONS.length) {
             return SectionResult.NEUTRAL;
         }
 
-        evaluated[sectionIndex] = true;
         SectionData section = SECTIONS[sectionIndex];
         double coolThreshold = section.timeLimit;
         double regretThreshold = REGRET_LIMITS[sectionIndex];
@@ -50,7 +47,6 @@ public class MasterSectionTracker {
             cools[sectionIndex] = true;
             return SectionResult.COOL;
         } else if (sectionTime > regretThreshold) {
-            regrets[sectionIndex] = true;
             return SectionResult.REGRET;
         }
         return SectionResult.NEUTRAL;
@@ -72,14 +68,5 @@ public class MasterSectionTracker {
                 && hasCool(9)
                 && totalTime < INVISIBLE_MAX_TOTAL_SEC
                 && currentGrade == MasterGrade.M;
-    }
-
-    private int getSectionIndex(int level) {
-        for (int i = 0; i < SECTIONS.length; i++) {
-            if (level >= SECTIONS[i].start && level <= SECTIONS[i].end) {
-                return i;
-            }
-        }
-        return -1;
     }
 }

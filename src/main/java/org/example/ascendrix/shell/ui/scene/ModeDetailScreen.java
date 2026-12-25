@@ -11,6 +11,7 @@ import org.example.ascendrix.shell.ui.render.BaseHUDRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
 import org.example.ascendrix.shell.ui.render.SectionGradeHUDModule;
+import org.example.ascendrix.shell.ui.render.FractalPreset;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -111,7 +112,9 @@ public final class ModeDetailScreen implements Screen {
         final float vw = Sdl3UiRenderer.VIRTUAL_WIDTH;
         final float cx = vw * 0.5f;
 
-        ui.fillBackdrop(Sdl3UiRenderer.BG_DARK);
+        ui.drawFractalBackdrop(isUnlocked
+                ? FractalPreset.forModePreview(mode)
+                : FractalPreset.MENU);
 
         // 1. Header Banner
         float headerW = 1060f;

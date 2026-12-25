@@ -5,6 +5,7 @@ import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.profile.PlayerProfile;
 import org.example.ascendrix.shell.audio.AudioManager;
 import org.example.ascendrix.shell.audio.SoundEffect;
+import org.example.ascendrix.shell.ui.render.FractalPreset;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
 
@@ -141,7 +142,12 @@ public final class ModeSelectScreen implements Screen {
         final float vh = Sdl3UiRenderer.VIRTUAL_HEIGHT;
         final float cx = vw * 0.5f;
 
-        ui.fillBackdrop(Sdl3UiRenderer.BG_DARK);
+        ModeEntry focusedEntry = (focusedSlot >= 0 && focusedSlot < SLOT_COUNT)
+                ? getEntryForSlot(focusedSlot)
+                : null;
+        ui.drawFractalBackdrop((focusedEntry != null)
+                ? FractalPreset.forModePreview(focusedEntry.mode())
+                : FractalPreset.MENU);
 
         // 1. Minimal Header & Back Button
         backBtnX = 44f;

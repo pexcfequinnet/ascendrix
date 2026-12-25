@@ -1,33 +1,29 @@
-package org.example.ascendrix.core.profile;
+package org.example.ascendrix.core.profile; // or core.profile if moved
 
 import java.util.List;
 import java.util.Locale;
 
 public enum GraphicsBackend {
-    // Default Cross-Platform Option:
-    // - Windows: DirectX 12 / 11
-    // - Linux:   Auto-detect Wayland/X11 protocol + OpenGL
+    // Windows: tries SDL_GPU (D3D12) -> SDL_GPU (Vulkan) -> DX11 -> Software
+    // Linux:   tries SDL_GPU (Vulkan) -> Vulkan 2D -> Software
     AUTO("AUTO (DEFAULT)", null, null),
 
     // Windows Explicit Backends
-    DIRECTX("DIRECTX 11", null, "direct3d11"),
-    VULKAN("VULKAN", null, "vulkan"),
-    OPENGL("OPENGL", null, "opengl"),
+    DIRECTX12("DIRECTX 12 (GPU SHADER)", null, "direct3d12"),
+    VULKAN("VULKAN (GPU SHADER)", null, "vulkan"),
+    DIRECTX11("DIRECTX 11 (COMPAT)", null, "direct3d11"),
 
     // Linux Explicit Backends
-    X11("OPENGL (X11)", "x11,wayland", "opengl"),
-    X11_VULKAN("VULKAN (X11)", "x11,wayland", "vulkan"),
-    WAYLAND("OPENGL (WAYLAND)", "wayland,x11", "opengl"),
-    WAYLAND_VULKAN("VULKAN (WAYLAND)", "wayland,x11", "vulkan"),
-    SOFTWARE("SOFTWARE (X11)", "x11,wayland", "software"),
-    WAYLAND_SOFTWARE("SOFTWARE (WAYLAND)", "wayland,x11", "software");
+    WAYLAND_VULKAN("WAYLAND + VULKAN", "wayland,x11", "vulkan"),
+    X11_VULKAN("X11 + VULKAN", "x11,wayland", "vulkan"),
+    SOFTWARE("SOFTWARE (CPU FALLBACK)", "x11,wayland", "software");
 
     private static final List<GraphicsBackend> WINDOWS_OPTIONS = List.of(
-            AUTO, DIRECTX, VULKAN, OPENGL
+            AUTO, DIRECTX12, VULKAN, DIRECTX11
     );
 
     private static final List<GraphicsBackend> LINUX_OPTIONS = List.of(
-            AUTO, X11, X11_VULKAN, WAYLAND, WAYLAND_VULKAN, SOFTWARE, WAYLAND_SOFTWARE
+            AUTO, WAYLAND_VULKAN, X11_VULKAN, SOFTWARE
     );
 
     private final String displayName;
@@ -40,61 +36,43 @@ public enum GraphicsBackend {
         this.renderDriverHint = renderDriverHint;
     }
 
-    public String getDisplayName() {
-        return displayName;
-    }
-
-    public String getDisplayName(boolean isWindows) {
-        return normalizeForOs(isWindows).displayName;
-    }
+    public String getDisplayName() { return displayName; }
+    public String getDisplayName(boolean isWindows) { return normalizeForOs(isWindows).displayName; }
 
     public String resolveVideoHint(boolean isWindows) {
         GraphicsBackend normalized = normalizeForOs(isWindows);
-        if (isWindows || normalized == AUTO) {
-            return null; // Let OS / SDL3 auto-detect windowing protocol
-        }
-        return normalized.linuxVideoHint;
+        return (isWindows || normalized == AUTO) ? null : normalized.linuxVideoHint;
     }
+
+    public String resolveRenderHint() { return renderDriverHint; }
 
     public String resolveRenderHint(boolean isWindows) {
         GraphicsBackend normalized = normalizeForOs(isWindows);
         if (normalized == AUTO) {
-            return isWindows ? "direct3d11" : "opengl";
+            return isWindows ? "direct3d12" : "vulkan";
         }
         return normalized.renderDriverHint;
     }
 
     public GraphicsBackend normalizeForOs(boolean isWindows) {
-        if (this == AUTO) {
-            return AUTO;
-        }
+        if (this == AUTO) return AUTO;
         if (isWindows) {
             return switch (this) {
-                case DIRECTX, VULKAN, OPENGL -> this;
-                case X11_VULKAN, WAYLAND_VULKAN -> VULKAN;
-                case X11, WAYLAND -> OPENGL;
-                case SOFTWARE, WAYLAND_SOFTWARE -> DIRECTX;
-                default -> AUTO;
-            };
-        } else {
-            return switch (this) {
-                case X11, X11_VULKAN, WAYLAND, WAYLAND_VULKAN, SOFTWARE, WAYLAND_SOFTWARE -> this;
-                case VULKAN -> X11_VULKAN;
-                case OPENGL -> X11;
+                case DIRECTX12, VULKAN, DIRECTX11 -> this;
+                case WAYLAND_VULKAN, X11_VULKAN -> VULKAN;
                 default -> AUTO;
             };
         }
-    }
-
-    public GraphicsBackend next() {
-        GraphicsBackend[] values = values();
-        return values[(ordinal() + 1) % values.length];
+        return switch (this) {
+            case WAYLAND_VULKAN, X11_VULKAN, SOFTWARE -> this;
+            case VULKAN -> X11_VULKAN;
+            default -> AUTO;
+        };
     }
 
     public GraphicsBackend next(boolean isWindows) {
         List<GraphicsBackend> list = isWindows ? WINDOWS_OPTIONS : LINUX_OPTIONS;
-        GraphicsBackend current = normalizeForOs(isWindows);
-        int idx = list.indexOf(current);
+        int idx = list.indexOf(normalizeForOs(isWindows));
         return list.get((idx + 1) % list.size());
     }
 
@@ -103,14 +81,18 @@ public enum GraphicsBackend {
     }
 
     public static GraphicsBackend fromString(String raw) {
-        boolean isWin = System.getProperty("os.name", "")
-                .toLowerCase(Locale.ROOT)
-                .contains("win");
-        if (raw == null || raw.isBlank()) {
+        boolean isWin = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        if (raw == null || raw.isBlank()) return defaultForOs(isWin);
+        String key = raw.trim().toUpperCase(Locale.ROOT);
+        // Migrate removed OpenGL / old DirectX entries gracefully
+        if (key.equals("OPENGL") || key.equals("X11") || key.equals("WAYLAND")) {
             return defaultForOs(isWin);
         }
+        if (key.equals("DIRECTX")) {
+            return isWin ? DIRECTX11 : defaultForOs(false);
+        }
         try {
-            return valueOf(raw.trim().toUpperCase(Locale.ROOT)).normalizeForOs(isWin);
+            return valueOf(key).normalizeForOs(isWin);
         } catch (IllegalArgumentException ex) {
             return defaultForOs(isWin);
         }

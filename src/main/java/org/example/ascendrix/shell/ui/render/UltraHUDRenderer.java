@@ -87,36 +87,52 @@ public class UltraHUDRenderer extends BaseHUDRenderer {
         ui.drawText(formatTime(remainingMs), RIGHT_CENTER_X, timeY + 36f, 17f,
                 clockColor, Align.CENTER);
 
-        // 3. Board-Centered Clear / Spin Callout
+        // 3. Left-Column Clear / Spin Callout (12px below HOLD bottom at BOARD_TOP + 124f)
+        float clearY = BOARD_TOP + 136f;
+        float clearH = 50f;
         if (hud.hasActiveClearCallout(now)) {
             String clearText = buildClearText(hud.getLastSpin(), hud.getLastLinesCleared());
             if (!clearText.isEmpty()) {
                 float alpha = (float) getAlpha(hud.getClearDisplayUntilNs(), now);
                 if (alpha > 0.01f) {
-                    float noticeW = 210f;
-                    float noticeH = 48f;
-                    float noticeX = BOARD_CENTER_X - noticeW * 0.5f;
-                    float noticeY = BOARD_TOP + 120f;
-
                     int gold = withAlpha(Sdl3UiRenderer.ACCENT_GOLD, alpha);
                     int border = withAlpha(ULTRA_ACCENT, alpha);
                     int bg = withAlpha(0x090C14FF, 0.85f * alpha);
 
-                    ui.fillRect(noticeX, noticeY, noticeW, noticeH, bg);
-                    ui.strokeRect(noticeX, noticeY, noticeW, noticeH, 1.5f, border);
+                    ui.fillRect(LEFT_PANEL_LEFT, clearY, SIDE_PANEL_W, clearH, bg);
+                    ui.strokeRect(LEFT_PANEL_LEFT, clearY, SIDE_PANEL_W, clearH, 1.5f, border);
 
                     String[] parts = clearText.split("\n");
                     if (parts.length >= 2 && !parts[0].isEmpty()) {
-                        ui.drawText(parts[0], BOARD_CENTER_X, noticeY + 7f, 11f, gold, Align.CENTER);
-                        ui.drawText(parts[1], BOARD_CENTER_X, noticeY + 24f, 15f, gold, Align.CENTER);
+                        ui.drawText(parts[0], LEFT_CENTER_X, clearY + 8f, 11f, gold, Align.CENTER);
+                        ui.drawText(parts[1], LEFT_CENTER_X, clearY + 26f, 14f, gold, Align.CENTER);
                     } else {
-                        ui.drawText(parts[parts.length - 1], BOARD_CENTER_X, noticeY + 16f, 16f, gold, Align.CENTER);
+                        ui.drawText(parts[parts.length - 1], LEFT_CENTER_X, clearY + 17f, 15f, gold, Align.CENTER);
                     }
                 }
             }
         }
 
-        // 4. Tier-Colored Back-to-Back Streak Badge (Anchored above Ultra Stats Card)
+        // 4. Left-Column Combo Counter (12px below Clear slot, 222px above B2B slot)
+        int combo = hud.getCombo();
+        if (combo > 1) {
+            int comboColor = switch (combo) {
+                case 1, 2 -> Sdl3UiRenderer.ACCENT_GOLD;
+                case 3, 4 -> 0xFB923CFF;
+                case 5, 6 -> 0xEF4444FF;
+                case 7, 8, 9 -> 0xA855F7FF;
+                default -> Sdl3UiRenderer.ACCENT_CYAN;
+            };
+
+            float comboH = 30f;
+            float comboY = clearY + clearH + 12f;
+            String comboText = combo + " COMBO";
+            ui.fillRect(LEFT_PANEL_LEFT, comboY, SIDE_PANEL_W, comboH, 0x0F131CE6);
+            ui.strokeRect(LEFT_PANEL_LEFT, comboY, SIDE_PANEL_W, comboH, 1.5f, comboColor);
+            ui.drawText(comboText, LEFT_CENTER_X, comboY + 8f, 14f, comboColor, Align.CENTER);
+        }
+
+        // 5. Tier-Colored Back-to-Back Streak Badge (Anchored above Ultra Stats Card)
         int b2bStreak = hud.getB2bStreak();
         if (b2bStreak > 0) {
             int b2bColor = switch (UltraRuleset.getB2BTier(b2bStreak)) {
@@ -133,23 +149,6 @@ public class UltraHUDRenderer extends BaseHUDRenderer {
             ui.fillRect(statsX, b2bY, cardW, b2bH, 0x0F131CE6);
             ui.strokeRect(statsX, b2bY, cardW, b2bH, 1.5f, b2bColor);
             ui.drawText("B2B x" + b2bStreak, LEFT_CENTER_X, b2bY + 8f, 14f, b2bColor, Align.CENTER);
-        }
-
-        // 5. Combo Counter (Anchored near bottom of board)
-        int combo = hud.getCombo();
-        if (combo > 1) {
-            int comboColor = switch (combo) {
-                case 1, 2 -> Sdl3UiRenderer.ACCENT_GOLD;
-                case 3, 4 -> 0xFB923CFF;
-                case 5, 6 -> 0xEF4444FF;
-                case 7, 8, 9 -> 0xA855F7FF;
-                default -> Sdl3UiRenderer.ACCENT_CYAN;
-            };
-
-            float comboY = BOARD_BOTTOM - 54f;
-            String comboText = combo + " COMBO";
-            ui.drawText(comboText, BOARD_CENTER_X + 2f, comboY + 2f, 20f, 0x000000D0, Align.CENTER);
-            ui.drawText(comboText, BOARD_CENTER_X, comboY, 20f, comboColor, Align.CENTER);
         }
     }
 }

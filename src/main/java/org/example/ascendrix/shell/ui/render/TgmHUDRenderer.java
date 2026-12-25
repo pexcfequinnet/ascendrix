@@ -7,6 +7,11 @@ import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
 
 public class TgmHUDRenderer extends BaseHUDRenderer {
 
+    private static final float CLEAR_Y = BOARD_TOP + 136f;
+    private static final float CLEAR_H = 50f;
+    private static final float COMBO_Y = CLEAR_Y + CLEAR_H + 12f;
+    private static final float COMBO_H = 30f;
+
     private final String modeTitle;
     private final int accentColor;
     private final int maxLevel;
@@ -28,6 +33,7 @@ public class TgmHUDRenderer extends BaseHUDRenderer {
         if (hud == null) return;
 
         renderTgmClearCallout(ui, hud, now);
+        renderComboBadge(ui, hud);
 
         float cardH = isReplay ? 296f : 216f;
         float cardY = drawUnifiedCard(ui, cardH, accentColor);
@@ -58,23 +64,36 @@ public class TgmHUDRenderer extends BaseHUDRenderer {
         float alpha = (float) getAlpha(hud.getClearDisplayUntilNs(), now);
         if (alpha <= 0.01f) return;
 
-        float boxW = SIDE_PANEL_W;
-        float boxH = 52f;
-        float boxX = LEFT_PANEL_LEFT;
-        float boxY = BOARD_TOP + 150f;
-
         int themedAccent = withAlpha(accentColor, alpha);
         int bg = withAlpha(0x090C14FF, 0.85f * alpha);
 
-        ui.fillRect(boxX, boxY, boxW, boxH, bg);
-        ui.strokeRect(boxX, boxY, boxW, boxH, 1.5f, themedAccent);
+        ui.fillRect(LEFT_PANEL_LEFT, CLEAR_Y, SIDE_PANEL_W, CLEAR_H, bg);
+        ui.strokeRect(LEFT_PANEL_LEFT, CLEAR_Y, SIDE_PANEL_W, CLEAR_H, 1.5f, themedAccent);
 
         String[] lines = clearText.split("\n");
         if (lines.length >= 2 && !lines[0].isEmpty()) {
-            ui.drawText(lines[0], LEFT_CENTER_X, boxY + 8f, 12f, themedAccent, Align.CENTER);
-            ui.drawText(lines[1], LEFT_CENTER_X, boxY + 26f, 16f, themedAccent, Align.CENTER);
+            ui.drawText(lines[0], LEFT_CENTER_X, CLEAR_Y + 8f, 11f, themedAccent, Align.CENTER);
+            ui.drawText(lines[1], LEFT_CENTER_X, CLEAR_Y + 26f, 14f, themedAccent, Align.CENTER);
         } else {
-            ui.drawText(lines[lines.length - 1], LEFT_CENTER_X, boxY + 17f, 17f, themedAccent, Align.CENTER);
+            ui.drawText(lines[lines.length - 1], LEFT_CENTER_X, CLEAR_Y + 17f, 15f, themedAccent, Align.CENTER);
         }
+    }
+
+    private void renderComboBadge(Sdl3UiRenderer ui, HUDState hud) {
+        int combo = hud.getCombo();
+        if (combo <= 1) return;
+
+        int comboColor = switch (combo) {
+            case 2 -> Sdl3UiRenderer.ACCENT_GOLD;
+            case 3, 4 -> 0xFB923CFF;
+            case 5, 6 -> 0xEF4444FF;
+            case 7, 8, 9 -> 0xA855F7FF;
+            default -> Sdl3UiRenderer.ACCENT_CYAN;
+        };
+
+        String comboText = combo + " COMBO";
+        ui.fillRect(LEFT_PANEL_LEFT, COMBO_Y, SIDE_PANEL_W, COMBO_H, 0x0F131CE6);
+        ui.strokeRect(LEFT_PANEL_LEFT, COMBO_Y, SIDE_PANEL_W, COMBO_H, 1.5f, comboColor);
+        ui.drawText(comboText, LEFT_CENTER_X, COMBO_Y + 8f, 14f, comboColor, Align.CENTER);
     }
 }

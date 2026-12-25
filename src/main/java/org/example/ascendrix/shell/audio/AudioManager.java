@@ -767,5 +767,6 @@ public class AudioManager {
             double overflow = (pos - totalFrames) % loopLengthFrames;
             return loopStartFrame + overflow;
         }
+
     }
 }

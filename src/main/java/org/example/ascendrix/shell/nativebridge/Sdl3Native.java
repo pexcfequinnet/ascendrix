@@ -40,10 +40,25 @@ public final class Sdl3Native {
 
     // SDL_BlendMode & VSync
     public static final int SDL_BLENDMODE_BLEND = 0x00000001;
-    public static int vsyncEnabled = 0;
 
     // Audio constants & ABI layout
     public static final int SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK = 0xFFFFFFFF;
+
+    // Pixel formats / Texture access / Scale modes
+    public static final int SDL_PIXELFORMAT_RGBA8888    = 0x16462004; // Matches 0xRRGGBBAA directly
+    public static final int SDL_TEXTUREACCESS_STATIC    = 0;
+    public static final int SDL_TEXTUREACCESS_STREAMING = 1;
+    public static final int SDL_TEXTUREACCESS_TARGET    = 2;
+    public static final int SDL_SCALEMODE_NEAREST       = 0;
+    public static final int SDL_SCALEMODE_LINEAR        = 1;
+    public static final int SDL_BLENDMODE_NONE          = 0x00000000;
+
+    // SDL_GPU shader format bitflags & stage
+    public static final int SDL_GPU_SHADERFORMAT_SPIRV  = 1 << 1; // Vulkan
+    public static final int SDL_GPU_SHADERFORMAT_DXBC   = 1 << 2; // D3D12 SM5.1 (no dxil.dll needed)
+    public static final int SDL_GPU_SHADERFORMAT_DXIL   = 1 << 3; // D3D12 SM6.0
+    public static final int SDL_GPU_SHADERSTAGE_VERTEX   = 0;
+    public static final int SDL_GPU_SHADERSTAGE_FRAGMENT = 1;
 
     public static final StructLayout SDL_AUDIO_SPEC_LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("format"),
@@ -298,6 +313,98 @@ public final class Sdl3Native {
             FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, JAVA_FLOAT, JAVA_FLOAT, ADDRESS));
     public static final MethodHandle SDL_RenderPresent = downcall("SDL_RenderPresent",
             FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+    public static final String SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER = "SDL.renderer.max_texture_size";
+    public static final MethodHandle SDL_GetRendererProperties = downcallOptional("SDL_GetRendererProperties",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    public static final MethodHandle SDL_GetNumberProperty = downcallOptional("SDL_GetNumberProperty",
+            FunctionDescriptor.of(JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG));
+    // SDL_GPUShaderCreateInfo (56 bytes on 64-bit)
+    public static final StructLayout SDL_GPU_SHADER_CREATE_INFO_LAYOUT = MemoryLayout.structLayout(
+            JAVA_LONG.withName("code_size"),             // 0  (size_t)
+            ADDRESS.withName("code"),                    // 8
+            ADDRESS.withName("entrypoint"),              // 16
+            JAVA_INT.withName("format"),                 // 24
+            JAVA_INT.withName("stage"),                  // 28
+            JAVA_INT.withName("num_samplers"),           // 32
+            JAVA_INT.withName("num_storage_textures"),   // 36
+            JAVA_INT.withName("num_storage_buffers"),    // 40
+            JAVA_INT.withName("num_uniform_buffers"),    // 44
+            JAVA_INT.withName("props"),                  // 48
+            MemoryLayout.paddingLayout(4)                // 52..56
+    );
+
+    // SDL_GPURenderStateCreateInfo (64 bytes on 64-bit)
+    public static final StructLayout SDL_GPU_RENDER_STATE_CREATE_INFO_LAYOUT = MemoryLayout.structLayout(
+            ADDRESS.withName("fragment_shader"),         // 0
+            JAVA_INT.withName("num_sampler_bindings"),   // 8
+            MemoryLayout.paddingLayout(4),               // 12..16
+            ADDRESS.withName("sampler_bindings"),        // 16
+            JAVA_INT.withName("num_storage_textures"),   // 24
+            MemoryLayout.paddingLayout(4),               // 28..32
+            ADDRESS.withName("storage_textures"),        // 32
+            JAVA_INT.withName("num_storage_buffers"),    // 40
+            MemoryLayout.paddingLayout(4),               // 44..48
+            ADDRESS.withName("storage_buffers"),         // 48
+            JAVA_INT.withName("props"),                  // 56
+            MemoryLayout.paddingLayout(4)                // 60..64
+    );
+
+    private static MethodHandle downcallOptional(String name, FunctionDescriptor desc) {
+        return SDL.find(name).map(sym -> LINKER.downcallHandle(sym, desc)).orElse(null);
+    }
+
+    // 2D Textures (works on ALL renderers: D3D11, Vulkan, GPU, Software)
+    public static final MethodHandle SDL_CreateTexture = downcall("SDL_CreateTexture",
+            FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT));
+    public static final MethodHandle SDL_DestroyTexture = downcall("SDL_DestroyTexture",
+            FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle SDL_UpdateTexture = downcall("SDL_UpdateTexture",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, ADDRESS, ADDRESS, JAVA_INT));
+    public static final MethodHandle SDL_SetTextureScaleMode = downcall("SDL_SetTextureScaleMode",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, JAVA_INT));
+    public static final MethodHandle SDL_SetTextureBlendMode = downcall("SDL_SetTextureBlendMode",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, JAVA_INT));
+    public static final MethodHandle SDL_SetTextureAlphaMod = downcall("SDL_SetTextureAlphaMod",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, JAVA_BYTE));
+    public static final MethodHandle SDL_SetRenderTarget = downcall("SDL_SetRenderTarget",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, ADDRESS));
+    public static final MethodHandle SDL_RenderTexture = downcall("SDL_RenderTexture",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    // SDL 3.4+ GPU Device & RenderState (optional handles -> graceful fallback on SDL 3.2)
+    public static final MethodHandle SDL_CreateGPUDevice = downcallOptional("SDL_CreateGPUDevice",
+            FunctionDescriptor.of(ADDRESS, JAVA_INT, JAVA_BOOLEAN, ADDRESS));
+    public static final MethodHandle SDL_DestroyGPUDevice = downcallOptional("SDL_DestroyGPUDevice",
+            FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle SDL_GetGPUDeviceDriver = downcallOptional("SDL_GetGPUDeviceDriver",
+            FunctionDescriptor.of(ADDRESS, ADDRESS));
+    public static final MethodHandle SDL_GetGPUShaderFormats = downcallOptional("SDL_GetGPUShaderFormats",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    public static final MethodHandle SDL_CreateGPURenderer = downcallOptional("SDL_CreateGPURenderer",
+            FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
+    public static final MethodHandle SDL_GetGPURendererDevice = downcallOptional("SDL_GetGPURendererDevice",
+            FunctionDescriptor.of(ADDRESS, ADDRESS));
+    public static final MethodHandle SDL_CreateGPUShader = downcallOptional("SDL_CreateGPUShader",
+            FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
+    public static final MethodHandle SDL_ReleaseGPUShader = downcallOptional("SDL_ReleaseGPUShader",
+            FunctionDescriptor.ofVoid(ADDRESS, ADDRESS));
+    public static final MethodHandle SDL_CreateGPURenderState = downcallOptional("SDL_CreateGPURenderState",
+            FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
+    public static final MethodHandle SDL_DestroyGPURenderState = downcallOptional("SDL_DestroyGPURenderState",
+            FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle SDL_SetGPURenderState = downcallOptional("SDL_SetGPURenderState",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, ADDRESS));
+    public static final MethodHandle SDL_SetGPURenderStateFragmentUniforms = downcallOptional("SDL_SetGPURenderStateFragmentUniforms",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT));
+
+    public static boolean hasGpuRenderStateApi() {
+        return SDL_CreateGPUDevice != null
+                && SDL_CreateGPURenderer != null
+                && SDL_CreateGPUShader != null
+                && SDL_CreateGPURenderState != null
+                && SDL_SetGPURenderState != null
+                && SDL_SetGPURenderStateFragmentUniforms != null;
+    }
 
     private Sdl3Native() {}
 

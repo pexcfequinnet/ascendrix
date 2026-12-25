@@ -16,6 +16,7 @@ import org.example.ascendrix.shell.input.GameKey;
 import org.example.ascendrix.shell.input.InputBuffer;
 import org.example.ascendrix.shell.input.InputController;
 import org.example.ascendrix.shell.input.KeyBindingConfig.InputAction;
+import org.example.ascendrix.shell.ui.render.FractalPreset;
 import org.example.ascendrix.shell.ui.render.GameplayRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
@@ -53,6 +54,11 @@ public final class GameScreen implements Screen {
     private GameSession session;
     private InputBuffer inputBuffer;
     private GameEndOverlay endOverlay = null;
+    // Fractal BG
+    private GameSession trackedFractalSession;
+    private int lastFractalSection = -1;
+    private int lastFractalLevel = -1;
+    private int latchedFractalSpeedLevel = 1;
 
     // Replay recording (live) vs playback (replay)
     private final ReplayRecorder replayRecorder;
@@ -74,9 +80,11 @@ public final class GameScreen implements Screen {
     private float mouseX = -1f;
     private float mouseY = -1f;
     private float pauseBtnStartX, pauseBtnStartY, pauseBtnW, pauseBtnH, pauseBtnGap;
+
     // Board wipe
     private long postWipeDelayNs   = DEFAULT_POST_WIPE_DELAY_NS;
     private long postWipeElapsedNs = 0L;
+
     /** Live gameplay constructor (records deterministic replay). */
     public GameScreen(ScreenRouter router,
                       InputController inputController,
@@ -198,8 +206,10 @@ public final class GameScreen implements Screen {
     }
 
     public void setPostWipeDelayMs(long delayMs) {
-        this.postWipeDelayNs = Math.max(0L, delayMs) * 1_000_000L;
+        long safeMs = Math.clamp(delayMs, 0L, Long.MAX_VALUE / 1_000_000L);
+        this.postWipeDelayNs = safeMs * 1_000_000L;
     }
+
     @Override
     public void update(long dtNs) {
         long clampedDt = Math.clamp(dtNs, 0L, 100_000_000L);
@@ -215,11 +225,6 @@ public final class GameScreen implements Screen {
 
         if (paused) {
             return;
-        }
-
-        if (endOverlay == null) {
-            stepFrame(clampedDt);
-            syncAudioState();
         }
 
         if (session.getPhase().isTerminal()) {
@@ -240,8 +245,13 @@ public final class GameScreen implements Screen {
                 }
             }
             syncAudioState();
+            return;
         }
+
+        stepFrame(clampedDt);
+        syncAudioState();
     }
+
     private void stepFrame(long deltaNs) {
         inputAccumNs += deltaNs;
         while (inputAccumNs >= INPUT_STEP_NS) {
@@ -425,7 +435,15 @@ public final class GameScreen implements Screen {
 
     @Override
     public void render(Sdl3UiRenderer ui) {
-        ui.fillBackdrop(0x000000FF);
+        FractalPreset preset;
+        if (session != null) {
+            ModeRuleset ruleset = session.getRuleset();
+            int latchedSpeed = resolveLatchedFractalSpeedLevel(session, ruleset);
+            preset = FractalPreset.resolve(mode, ruleset, session.getPhase(), latchedSpeed);
+        } else {
+            preset = FractalPreset.forModePreview(mode);
+        }
+        ui.drawFractalBackdrop(preset);
 
         if (gameplayRenderer != null) {
             gameplayRenderer.render(ui, session, simClockNs, isReplayMode());
@@ -877,5 +895,30 @@ public final class GameScreen implements Screen {
                 y + pauseBtnH * 0.5f,
                 Math.max(10f, pauseBtnW - 24f),
                 16f);
+    }
+    /* ========================== FRACTAL BACKGROUND ========================== */
+    private int resolveLatchedFractalSpeedLevel(GameSession currentSession, ModeRuleset ruleset) {
+        if (mode != GameMode.MASTER || ruleset == null) {
+            trackedFractalSession = currentSession;
+            lastFractalSection = -1;
+            lastFractalLevel = -1;
+            latchedFractalSpeedLevel = (ruleset != null) ? ruleset.getSpeedLevel() : 1;
+            return latchedFractalSpeedLevel;
+        }
+
+        int level = (ruleset.getHUDState() != null) ? ruleset.getHUDState().getLevel() : 0;
+        int currentSection = Math.max(0, level) / 100;
+        int liveSpeed = ruleset.getSpeedLevel();
+
+        // Re-latch on new session, crossing an x00 boundary, or moving backward (restart / debug jump)
+        if (currentSession != trackedFractalSession
+                || currentSection != lastFractalSection
+                || level < lastFractalLevel) {
+            trackedFractalSession = currentSession;
+            lastFractalSection = currentSection;
+            latchedFractalSpeedLevel = liveSpeed;
+        }
+        lastFractalLevel = level;
+        return latchedFractalSpeedLevel;
     }
 }

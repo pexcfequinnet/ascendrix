@@ -1,5 +1,6 @@
 package org.example.ascendrix.shell.nativebridge;
 
+import org.example.ascendrix.shell.ui.render.FractalPreset;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer;
 
 import java.lang.foreign.Arena;
@@ -15,11 +16,13 @@ public final class Sdl3BatchRenderer implements Sdl3UiRenderer {
 
     private final MemorySegment renderer;
     private final MemorySegment rectBuf;
+    private final FractalBackgroundEngine fractalEngine;
     private final ViewportTransform viewport = new ViewportTransform();
 
-    public Sdl3BatchRenderer(MemorySegment renderer, Arena hostArena) {
+    public Sdl3BatchRenderer(MemorySegment renderer, Arena hostArena, FractalBackgroundEngine fractalEngine) {
         this.renderer = renderer;
         this.rectBuf = hostArena.allocate(SDL_FRECT_LAYOUT);
+        this.fractalEngine = fractalEngine;
     }
 
     @Override
@@ -40,6 +43,18 @@ public final class Sdl3BatchRenderer implements Sdl3UiRenderer {
             boolean ignored = (boolean) SDL_RenderClear.invokeExact(renderer);
         } catch (Throwable t) {
             throw new RuntimeException(t);
+        }
+    }
+
+    @Override
+    public void drawFractalBackdrop(FractalPreset preset) {
+        fillBackdrop(BG_DARK);
+        if (fractalEngine != null) {
+            fractalEngine.render(
+                    (preset != null) ? preset : FractalPreset.MENU,
+                    viewport.physicalW,
+                    viewport.physicalH
+            );
         }
     }
 

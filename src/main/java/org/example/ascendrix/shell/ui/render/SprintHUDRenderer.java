@@ -10,19 +10,15 @@ import java.util.Locale;
 
 public class SprintHUDRenderer extends BaseHUDRenderer {
 
-    private static final int SPRINT_GREEN = 0x4ADE80FF;
-    private static final int PPS_CYAN     = 0x06B6D4FF;
+    private static final int SPRINT_CYAN = Sdl3UiRenderer.ACCENT_CYAN;
+    private static final int PPS_CYAN    = Sdl3UiRenderer.ACCENT_CYAN;
 
     @Override
     public void render(Sdl3UiRenderer ui, ModeRuleset ruleset, GameTimer timer, long now) {
         HUDState hud = ruleset.getHUDState();
         if (hud == null) return;
 
-        // 1. Upper-Left Action Callouts (Clear Notification & B2B Streak)
-        renderClearNotification(ui, hud, now);
-        renderB2BStreak(ui, hud);
-
-        // 2. Single Combined Bottom-Left Card: SPRINT + LINES + PPS + TIME (no progress bar)
+        // 1. Single Combined Bottom-Left Card: SPRINT + LINES + PPS + TIME (no progress bar)
         int cleared = hud.getLevel();
         int target = Math.max(1, hud.getNextLevel());
 
@@ -31,10 +27,10 @@ public class SprintHUDRenderer extends BaseHUDRenderer {
         double pps = (elapsedMs > 0L) ? (piecesPlaced * 1000.0) / elapsedMs : 0.0;
 
         float cardH = 186f;
-        float cardY = drawUnifiedCard(ui, cardH, SPRINT_GREEN);
+        float cardY = drawUnifiedCard(ui, cardH, SPRINT_CYAN);
 
         // Header ("SPRINT" = 6 * 14px = 84px)
-        ui.drawText("SPRINT", LEFT_CENTER_X, cardY + 14f, 14f, SPRINT_GREEN, Align.CENTER);
+        ui.drawText("SPRINT", LEFT_CENTER_X, cardY + 14f, 14f, SPRINT_CYAN, Align.CENTER);
         drawCardDivider(ui, cardY + 38f);
 
         // Lines Row ("LINES" 55px + "40 / 40" 91px = 146px < 156px inner width)
@@ -51,5 +47,38 @@ public class SprintHUDRenderer extends BaseHUDRenderer {
 
         // Shared Bottom Timer Section
         drawCardTimer(ui, elapsedMs);
+
+        // 2. Left-Column Clear / Spin Callout (12px below HOLD bottom at BOARD_TOP + 124f)
+        renderClearNotification(ui, hud, now);
+
+        // 3. Left-Column Combo Counter (12px below Clear slot, 186px above B2B slot)
+        int combo = hud.getCombo();
+        if (combo > 1) {
+            int comboColor = switch (combo) {
+                case 2 -> Sdl3UiRenderer.ACCENT_GOLD;
+                case 3, 4 -> 0xFB923CFF;
+                case 5, 6 -> 0xEF4444FF;
+                case 7, 8, 9 -> 0xA855F7FF;
+                default -> Sdl3UiRenderer.ACCENT_CYAN;
+            };
+
+            float comboH = 30f;
+            float comboY = BOARD_TOP + 198f;
+            String comboText = combo + " COMBO";
+            ui.fillRect(LEFT_PANEL_LEFT, comboY, SIDE_PANEL_W, comboH, 0x0F131CE6);
+            ui.strokeRect(LEFT_PANEL_LEFT, comboY, SIDE_PANEL_W, comboH, 1.5f, comboColor);
+            ui.drawText(comboText, LEFT_CENTER_X, comboY + 8f, 14f, comboColor, Align.CENTER);
+        }
+
+        // 4. Back-to-Back Streak Badge (Anchored above Sprint card to stay clear of Combo)
+        int b2bStreak = hud.getB2bStreak();
+        if (b2bStreak > 0) {
+            float b2bH = 30f;
+            float b2bY = cardY - b2bH - 10f;
+            ui.fillRect(LEFT_PANEL_LEFT, b2bY, SIDE_PANEL_W, b2bH, 0x0F131CE6);
+            ui.strokeRect(LEFT_PANEL_LEFT, b2bY, SIDE_PANEL_W, b2bH, 1.5f, Sdl3UiRenderer.ACCENT_GOLD);
+            ui.drawText("B2B x" + b2bStreak, LEFT_CENTER_X, b2bY + 8f, 14f,
+                    Sdl3UiRenderer.ACCENT_GOLD, Align.CENTER);
+        }
     }
 }

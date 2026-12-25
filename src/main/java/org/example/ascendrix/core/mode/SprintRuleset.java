@@ -22,11 +22,13 @@ public class SprintRuleset extends BaseModeRuleset {
 
     private final int targetLines;
     private int linesCleared = 0;
+    private int combo = 0;
     private boolean b2bActive = false;
     private int b2bStreak = 0;
     private long finalTimeMs = 0L;
     private long lastNowNs = 0L;
     private int piecesPlaced = 0;
+
     private SprintRuleset(int targetLines,
                           MovementProcessor handling,
                           GravityModel gravity,
@@ -36,6 +38,7 @@ public class SprintRuleset extends BaseModeRuleset {
         super(GameMode.SPRINT, handling, gravity, lockDelay, are, rotationSystem);
         this.targetLines = targetLines;
         this.hudState.updateStats(0, targetLines, "", 0L);
+        this.hudState.setCombo(0);
     }
 
     public static SprintRuleset create() {
@@ -68,6 +71,7 @@ public class SprintRuleset extends BaseModeRuleset {
         this.lastNowNs = now;
         long elapsedMs = session.getTimer().getElapsedMs(now);
         hudState.updateStats(linesCleared, targetLines, "", elapsedMs);
+        hudState.setCombo(combo);
         hudState.setB2bStreak(b2bActive ? b2bStreak : 0);
     }
 
@@ -89,10 +93,14 @@ public class SprintRuleset extends BaseModeRuleset {
                 b2bStreak = 0;
             }
             b2bActive = isB2B;
+            combo++;
+        } else {
+            combo = 0;
         }
 
         long elapsedMs = session.getTimer().getElapsedMs(eventNow);
         hudState.updateStats(linesCleared, targetLines, "", elapsedMs);
+        hudState.setCombo(combo);
         hudState.setB2bStreak(b2bActive ? b2bStreak : 0);
         hudState.recordClear(spin, lines, eventNow);
 
@@ -122,5 +130,7 @@ public class SprintRuleset extends BaseModeRuleset {
     public GameResult getResult() {
         return new GameResult("", finalTimeMs, finalTimeMs);
     }
+
     public int getLinesCleared() { return linesCleared; }
+    public int getCombo()        { return combo; }
 }

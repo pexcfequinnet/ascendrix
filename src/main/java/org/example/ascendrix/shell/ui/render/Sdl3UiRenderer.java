@@ -28,6 +28,11 @@ public interface Sdl3UiRenderer {
     /** Fills the entire physical swapchain regardless of aspect ratio (no black bars). */
     void fillBackdrop(int rgba);
 
+    /** Draws the animated fractal backdrop across the physical swapchain. */
+    default void drawFractalBackdrop(FractalPreset preset) {
+        fillBackdrop(BG_DARK);
+    }
+
     /** Draws in virtual 1280x720 coordinates, automatically scaled & centered to the window. */
     void fillRect(float vx, float vy, float vw, float vh, int rgba);
     void strokeRect(float vx, float vy, float vw, float vh, float thickness, int rgba);

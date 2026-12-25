@@ -7,10 +7,12 @@ import org.example.ascendrix.shell.audio.AudioManager;
 import org.example.ascendrix.shell.audio.SoundEffect;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
+import org.example.ascendrix.shell.ui.render.FractalPreset;
 
 import java.util.List;
 
 public final class MenuScreen implements Screen {
+    private static final String APP_VERSION = "0.1.0";
 
     private static final List<GameKey> KONAMI_SEQUENCE = List.of(
             GameKey.UP, GameKey.UP,
@@ -80,7 +82,7 @@ public final class MenuScreen implements Screen {
         final float vh = Sdl3UiRenderer.VIRTUAL_HEIGHT;
         final float cx = vw * 0.5f;
 
-        ui.fillBackdrop(Sdl3UiRenderer.BG_DARK);
+        ui.drawFractalBackdrop(FractalPreset.MENU);
 
         // 1. Clean Header Branding
         int titleColor = (goldFlashRemainingNs > 0L) ? Sdl3UiRenderer.ACCENT_GOLD : 0x00FFCCFF;
@@ -152,6 +154,8 @@ public final class MenuScreen implements Screen {
         // 4. Footer Keybind Hint
         ui.drawText("UP / DOWN: NAVIGATE   ·   ENTER / CLICK: SELECT   ·   F11: FULLSCREEN",
                 cx, vh - 28f, 12f, Sdl3UiRenderer.TEXT_MUTED, Align.CENTER);
+        ui.drawText(APP_VERSION,
+                vw - 16f, vh - 28f, 12f, Sdl3UiRenderer.TEXT_MUTED, Align.RIGHT);
     }
 
     /* ========================== INPUT & KONAMI CODE ========================== */
@@ -243,10 +247,6 @@ public final class MenuScreen implements Screen {
             case 3 -> router.quit();
             default -> {}
         }
-    }
-
-    private void showStatus(String s, long l) {
-        
     }
 
     private void showStatus() {

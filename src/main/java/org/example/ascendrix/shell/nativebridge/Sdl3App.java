@@ -67,11 +67,14 @@ public final class Sdl3App {
                 }
             }
 
-            String renderHint = System.getenv("SDL_RENDER_DRIVER") != null
-                    ? System.getenv("SDL_RENDER_DRIVER")
+            String envRenderDriver = System.getenv("SDL_RENDER_DRIVER");
+            String renderHint = (envRenderDriver != null && !envRenderDriver.isBlank())
+                    ? envRenderDriver.trim()
                     : backend.resolveRenderHint(IS_WINDOWS);
-            if (renderHint != null && !renderHint.isBlank()) {
-                setHint(arena, "SDL_RENDER_DRIVER", renderHint);
+            // Only lock SDL_RENDER_DRIVER hint when explicitly overridden via env var so
+            // waterfall fallback between SDL_GPU and 2D renderers never hits a stale hint.
+            if (envRenderDriver != null && !envRenderDriver.isBlank()) {
+                setHint(arena, "SDL_RENDER_DRIVER", envRenderDriver.trim());
             }
 
             setHint(arena, "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0");
@@ -95,15 +98,73 @@ public final class Sdl3App {
             boolean ignoredIme = (boolean) SDL_StopTextInput.invokeExact(window);
             RawInputHandler.disableWindowsWindowIme(window);
 
-            // 4. Create 2D hardware renderer using explicit driver name, falling back to default
+            // 4a. Path 1: Try SDL_CreateGPURenderer (D3D12/Vulkan on Windows; Vulkan on Linux)
+            boolean gpuRendererActive = false;
+            MemorySegment createdGpuDevice = MemorySegment.NULL;
             MemorySegment renderer = MemorySegment.NULL;
-            if (renderHint != null && !renderHint.isBlank()) {
+
+            int shaderMask = SDL_GPU_SHADERFORMAT_SPIRV | (IS_WINDOWS ? SDL_GPU_SHADERFORMAT_DXBC : 0);
+            boolean envDisablesGpu = envRenderDriver != null && !envRenderDriver.isBlank()
+                    && !envRenderDriver.trim().equalsIgnoreCase("vulkan")
+                    && !envRenderDriver.trim().equalsIgnoreCase("direct3d12");
+
+            if (!envDisablesGpu && hasGpuRenderStateApi() && backend != GraphicsBackend.SOFTWARE) {
+                String[] gpuCandidates;
+                if (envRenderDriver != null && !envRenderDriver.isBlank()) {
+                    gpuCandidates = new String[] { envRenderDriver.trim().toLowerCase(Locale.ROOT) };
+                } else if (IS_WINDOWS) {
+                    gpuCandidates = (backend == GraphicsBackend.VULKAN)
+                            ? new String[] { "vulkan" }
+                            : (backend == GraphicsBackend.DIRECTX11)
+                            ? new String[0]
+                            : (backend == GraphicsBackend.DIRECTX12)
+                            ? new String[] { "direct3d12" }
+                            : new String[] { "direct3d12", "vulkan" };
+                } else {
+                    gpuCandidates = new String[] { "vulkan" };
+                }
+
+                for (String drv : gpuCandidates) {
+                    MemorySegment dev = (MemorySegment) SDL_CreateGPUDevice.invokeExact(
+                            shaderMask,
+                            false,
+                            arena.allocateFrom(drv, StandardCharsets.UTF_8)
+                    );
+                    if (dev.equals(MemorySegment.NULL)) {
+                        System.err.println("[Ascendrix] SDL_CreateGPUDevice('" + drv
+                                + "') failed (" + lastError() + "), trying next...");
+                        continue;
+                    }
+
+                    MemorySegment r = (MemorySegment) SDL_CreateGPURenderer.invokeExact(dev, window);
+                    if (!r.equals(MemorySegment.NULL)) {
+                        createdGpuDevice = dev;
+                        renderer = r;
+                        gpuRendererActive = true;
+                        break;
+                    }
+                    System.err.println("[Ascendrix] SDL_CreateGPURenderer('" + drv
+                            + "') failed (" + lastError() + "), trying next...");
+                    SDL_DestroyGPUDevice.invokeExact(dev);
+                }
+            }
+
+            // 4b. Path 2 Fallback: standard SDL 2D renderer (DX11 on Windows, software on Linux)
+            if (renderer.equals(MemorySegment.NULL)) {
+                String fallbackHint = (envRenderDriver != null && !envRenderDriver.isBlank())
+                        ? envRenderDriver.trim()
+                        : (backend == GraphicsBackend.AUTO || backend == GraphicsBackend.DIRECTX12)
+                        ? (IS_WINDOWS ? "direct3d11" : "software")
+                        : (renderHint != null && !renderHint.isBlank())
+                        ? renderHint
+                        : (IS_WINDOWS ? "direct3d11" : "software");
+
                 renderer = (MemorySegment) SDL_CreateRenderer.invokeExact(
                         window,
-                        arena.allocateFrom(renderHint, StandardCharsets.UTF_8)
+                        arena.allocateFrom(fallbackHint, StandardCharsets.UTF_8)
                 );
                 if (renderer.equals(MemorySegment.NULL)) {
-                    System.err.println("[Ascendrix] Requested renderer '" + renderHint
+                    System.err.println("[Ascendrix] Fallback renderer '" + fallbackHint
                             + "' failed (" + lastError() + "), falling back to default...");
                 }
             }
@@ -125,11 +186,15 @@ public final class Sdl3App {
             MemorySegment renderDrv = (MemorySegment) SDL_GetRendererName.invokeExact(renderer);
             System.out.println("[Ascendrix] Backend Config: " + backend.name()
                     + " | SDL3 Video: " + (videoDrv.equals(MemorySegment.NULL) ? "unknown" : videoDrv.reinterpret(64).getString(0))
-                    + " | Renderer: " + (renderDrv.equals(MemorySegment.NULL) ? "unknown" : renderDrv.reinterpret(64).getString(0)));
+                    + " | Renderer: " + (renderDrv.equals(MemorySegment.NULL) ? "unknown" : renderDrv.reinterpret(64).getString(0))
+                    + " | GPU Shader Path: " + (gpuRendererActive ? "ON" : "OFF (CPU Fallback)"));
 
             applyVsyncSetting(renderer, playerProfile.isVsyncEnabled());
 
-            Sdl3BatchRenderer ui = new Sdl3BatchRenderer(renderer, arena);
+            // 6. Initialize hybrid fractal engine (GPU shader when available, else async CPU worker)
+            FractalBackgroundEngine fractalEngine = new FractalBackgroundEngine(renderer, arena, gpuRendererActive);
+            Sdl3BatchRenderer ui = new Sdl3BatchRenderer(renderer, arena, fractalEngine);
+
             AtomicBoolean running = new AtomicBoolean(true);
             AtomicBoolean fullscreenToggleRequested = new AtomicBoolean(false);
             AtomicBoolean vsyncUpdateRequested = new AtomicBoolean(false);
@@ -315,7 +380,11 @@ public final class Sdl3App {
             openGamepads.clear();
 
             screenManager.getAudioManager().shutdown();
+            fractalEngine.destroy();
             SDL_DestroyRenderer.invokeExact(renderer);
+            if (!createdGpuDevice.equals(MemorySegment.NULL)) {
+                SDL_DestroyGPUDevice.invokeExact(createdGpuDevice);
+            }
             SDL_DestroyWindow.invokeExact(window);
             SDL_Quit.invokeExact();
         }

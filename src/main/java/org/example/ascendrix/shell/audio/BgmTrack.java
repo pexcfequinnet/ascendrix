@@ -46,20 +46,6 @@ public enum BgmTrack {
     }
 
     /**
-     * Returns true when the current BGM should fade out over 1.0s ahead of an upcoming track change:
-     * - Marathon: halfway through the goal before the next track
-     * - Master / Master Extra / Overdrive: at x70 when the next 100-level section enters a new major BGM tier
-     */
-    public static boolean shouldFadeOutBeforeTransition(GameMode mode,
-                                                        int level,
-                                                        int lines,
-                                                        int bgmSpeedLevel,
-                                                        boolean rollActive,
-                                                        RollPhase rollPhase) {
-        return shouldFadeOutBeforeTransition(mode, level, lines, bgmSpeedLevel, bgmSpeedLevel, rollActive, rollPhase);
-    }
-
-    /**
      * Overload that accepts both section-locked bgmSpeedLevel (for the currently playing track)
      * and live speedLevel (so a COOL jump of +2 at x80 still triggers the fade-out before x00).
      */
@@ -83,7 +69,7 @@ public enum BgmTrack {
             if (level % 100 < 70) return false;
 
             int nextSectionLevel = ((level / 100) + 1) * 100;
-            int nextBgmSpeedLevel = Math.min(Math.max(bgmSpeedLevel + 1, liveSpeedLevel), 10);
+            int nextBgmSpeedLevel = Math.clamp(bgmSpeedLevel + 1, liveSpeedLevel, 10);
             boolean nextIsRoll = (mode == GameMode.MASTER && nextSectionLevel >= 1000);
 
             BgmTrack upcoming = resolve(

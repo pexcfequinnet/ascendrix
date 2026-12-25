@@ -13,7 +13,7 @@ public final class LineClearAnimator {
     private static final float SHARD_GRAVITY   = 1850f; // px/s^2: drops out of the stack quickly
     private static final float CHUNK_LIFE_S    = 0.28f; // 280 ms main broken chunk flight
     private static final float CHIP_LIFE_S     = 0.22f; // 220 ms micro-chip flight
-    private static final float WIPE_ROW_ANIM_S = 0.18f; // 120 ms in-row fracture per wiped row
+    private static final float WIPE_ROW_ANIM_S = 0.12f; // 120 ms in-row fracture per wiped row
     private static final float MAX_CHUNK_ALPHA = 0.80f; // Keeps playfield readable underneath
     private static final float MAX_CHIP_ALPHA  = 0.72f;
 
