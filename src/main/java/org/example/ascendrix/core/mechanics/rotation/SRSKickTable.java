@@ -28,26 +28,11 @@ public final class SRSKickTable {
     private static final int[][] I_3_2 = {{0, 0}, {-2, 0}, {1, 0}, {-2, 1}, {1, -2}};
     private static final int[][] I_0_3 = {{0, 0}, {-1, 0}, {2, 0}, {-1, -2}, {2, 1}};
 
-    private static final int[][] JLSTZ_180_0_2 = {
-            {0, 0}, {1, 0}, {2, 0}, {1, -1}, {2, -1},
-            {-1, 0}, {-2, 0}, {-1, -1}, {-2, -1},
-            {0, 1}, {3, 0}, {-3, 0}
-    };
-    private static final int[][] JLSTZ_180_1_3 = {
-            {0, 0}, {0, -1}, {0, -2}, {-1, -1}, {-1, -2},
-            {0, 1}, {0, 2}, {-1, 1}, {-1, 2},
-            {1, 0}, {0, -3}, {0, 3}
-    };
-    private static final int[][] JLSTZ_180_2_0 = {
-            {0, 0}, {-1, 0}, {-2, 0}, {-1, 1}, {-2, 1},
-            {1, 0}, {2, 0}, {1, 1}, {2, 1},
-            {0, -1}, {-3, 0}, {3, 0}
-    };
-    private static final int[][] JLSTZ_180_3_1 = {
-            {0, 0}, {0, -1}, {0, -2}, {1, -1}, {1, -2},
-            {0, 1}, {0, 2}, {1, 1}, {1, 2},
-            {-1, 0}, {0, -3}, {0, 3}
-    };
+    // TETR.IO SRS 180° Kick Table (shared across I, J, L, S, T, Z; Y inverted)
+    private static final int[][] KICK_180_0_2 = {{0, 0}, {0, -1}, {1, -1}, {-1, -1}, {1, 0}, {-1, 0}};
+    private static final int[][] KICK_180_1_3 = {{0, 0}, {1, 0}, {1, -2}, {1, -1}, {0, -2}, {0, -1}};
+    private static final int[][] KICK_180_2_0 = {{0, 0}, {0, 1}, {-1, 1}, {1, 1}, {-1, 0}, {1, 0}};
+    private static final int[][] KICK_180_3_1 = {{0, 0}, {-1, 0}, {-1, -2}, {-1, -1}, {0, -2}, {0, -1}};
 
     private SRSKickTable() {}
 
@@ -59,20 +44,20 @@ public final class SRSKickTable {
         int f = Math.floorMod(from, 4);
         int t = Math.floorMod(to, 4);
 
-        // 180° transitions: Jstris applies 12-kick table to JLSTZ and no wall kicks to I
+        // 180° transitions: TETR.IO applies the 6-kick table to I, J, L, S, T, Z
         if (t == Math.floorMod(f + 2, 4)) {
-            return (type == TetrominoType.I) ? NO_KICK : getJLSTZ180(f);
+            return get180(f);
         }
 
         return (type == TetrominoType.I) ? getI(f, t) : getJLSTZ(f, t);
     }
 
-    private static int[][] getJLSTZ180(int from) {
+    private static int[][] get180(int from) {
         return switch (from) {
-            case 0 -> JLSTZ_180_0_2;
-            case 1 -> JLSTZ_180_1_3;
-            case 2 -> JLSTZ_180_2_0;
-            case 3 -> JLSTZ_180_3_1;
+            case 0 -> KICK_180_0_2;
+            case 1 -> KICK_180_1_3;
+            case 2 -> KICK_180_2_0;
+            case 3 -> KICK_180_3_1;
             default -> NO_KICK;
         };
     }

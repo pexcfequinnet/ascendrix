@@ -3,6 +3,7 @@ package org.example.ascendrix.shell.ui.render;
 import org.example.ascendrix.core.Board;
 import org.example.ascendrix.core.piece.ActivePiece;
 import org.example.ascendrix.core.piece.TetrominoType;
+import org.example.ascendrix.core.state.LineClearSnapshot;
 
 import java.util.EnumMap;
 import java.util.Map;
@@ -19,7 +20,7 @@ public class PlayfieldRenderer {
     public static final float BOARD_W      = Board.COLS * TILE;            // 320f
     public static final float BOARD_H      = VISIBLE_ROWS * TILE;          // 640f
 
-    static final int BONE_COLOR    = 0x9333EAFF;
+    static final int BONE_COLOR    = 0xFC0075FF;
     static final int GARBAGE_COLOR = 0x64748BFF;
     static final int GRID_STROKE   = 0x1E293BFF;
 
@@ -39,41 +40,76 @@ public class PlayfieldRenderer {
         return PIECE_COLORS.getOrDefault(type, 0xFFFFFFFF);
     }
 
-    public void renderBoard(Sdl3UiRenderer ui, Board board, BoardRenderContext ctx) {
+    public void renderBoard(Sdl3UiRenderer ui,
+                            Board board,
+                            BoardRenderContext ctx,
+                            LineClearSnapshot activeClearSnap,
+                            LineClearAnimator clearAnimator,
+                            long nowNs) {
         ui.fillRect(OFFSET_X, TOP_PANEL, BOARD_W, BOARD_H, 0x090C12FF);
 
         boolean hidden = (ctx != null && ctx.invisible());
-        boolean hasFadeMap = (board.getFadeMap() != null) || (ctx != null && ctx.alphaProvider() != null);
+        boolean hasFadeMap = (board.getFadeMap() != null);
+        boolean holdPreClearRows = (activeClearSnap != null && activeClearSnap.getClearAnimNs() > 0L);
 
         for (int y = HIDDEN_ROWS; y < Board.ROWS; y++) {
             float screenY = TOP_PANEL + (y - HIDDEN_ROWS) * TILE;
+            boolean rowClearing = holdPreClearRows && activeClearSnap.isRowCleared(y);
 
             for (int x = 0; x < Board.COLS; x++) {
                 float screenX = OFFSET_X + x * TILE;
 
-                boolean isGarbage = board.isGarbageCell(y, x);
-                boolean occupied = isGarbage || board.getCell(y, x) != null;
+                if (!rowClearing) {
+                    boolean isGarbage = holdPreClearRows
+                            ? activeClearSnap.isPreGarbage(y, x)
+                            : board.isGarbageCell(y, x);
+                    TetrominoType cell = holdPreClearRows
+                            ? activeClearSnap.getPreCell(y, x)
+                            : board.getCell(y, x);
+                    boolean isBone = holdPreClearRows
+                            ? activeClearSnap.isPreBone(y, x)
+                            : board.isBoneCell(y, x);
 
-                if (occupied && (!hidden || hasFadeMap)) {
-                    float alpha = (ctx != null) ? (float) ctx.getAlpha(x, y) : 1.0f;
-                    if (alpha > 0.01f) {
-                        int fill;
-                        if (isGarbage) {
-                            fill = GARBAGE_COLOR;
-                        } else if (board.isBoneCell(y, x)) {
-                            fill = BONE_COLOR;
-                        } else {
-                            fill = getPieceColor(board.getCell(y, x));
+                    boolean occupied = isGarbage || cell != null;
+                    if (occupied && (!hidden || hasFadeMap)) {
+                        float alpha = (ctx != null) ? (float) ctx.getAlpha(x, y) : 1.0f;
+                        if (alpha > 0.01f) {
+                            int fill = isGarbage
+                                    ? GARBAGE_COLOR
+                                    : (isBone ? BONE_COLOR : getPieceColor(cell));
+                            drawBlock(ui, screenX, screenY, TILE, fill, alpha);
                         }
-                        drawBlock(ui, screenX, screenY, TILE, fill, alpha);
                     }
                 }
 
                 ui.strokeRect(screenX, screenY, TILE, TILE, 1.0f, GRID_STROKE);
             }
         }
+    // Draw colored line-clear flash/shrink in cleared rows (monochrome cells are skipped)
+        if (holdPreClearRows && clearAnimator != null && !hidden) {
+            clearAnimator.renderActiveClearRows(ui, activeClearSnap, nowNs);
+        }
 
+        // Draw colored flash/shrink on rows erased by a board wipe (monochrome cells are skipped)
+        if (clearAnimator != null && !hidden) {
+            clearAnimator.renderActiveWipeRows(ui);
+        }
+
+        // Crisp outer playfield frame
         ui.strokeRect(OFFSET_X - 2f, TOP_PANEL - 2f, BOARD_W + 4f, BOARD_H + 4f, 2.0f, 0x334155FF);
+
+        // Draw colored block shatter shards above the board & frame
+        if (clearAnimator != null) {
+            clearAnimator.renderShards(ui);
+        }
+
+        // Crisp outer playfield frame
+        ui.strokeRect(OFFSET_X - 2f, TOP_PANEL - 2f, BOARD_W + 4f, BOARD_H + 4f, 2.0f, 0x334155FF);
+
+        // Draw colored block shatter shards above the board & frame
+        if (clearAnimator != null) {
+            clearAnimator.renderShards(ui);
+        }
     }
 
     public void renderCurrentPiece(Sdl3UiRenderer ui, ActivePiece piece, boolean decolor) {
@@ -104,6 +140,7 @@ public class PlayfieldRenderer {
             ui.strokeRect(x + 1f, y + 1f, TILE - 2f, TILE - 2f, 1.5f, border);
         }
     }
+
 
     static void drawBlock(Sdl3UiRenderer ui, float x, float y, float size, int rgba, float alpha) {
         int fill = withAlpha(rgba, alpha);

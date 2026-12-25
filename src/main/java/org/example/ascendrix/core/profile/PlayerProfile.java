@@ -9,6 +9,9 @@ import java.util.Map;
 import java.util.Optional;
 
 public class PlayerProfile {
+    // First-time flag
+    private boolean tutorialCompleted = false;
+
     // Unlock thresholds
     public static final long OVERDRIVE_SPRINT_MAX_MS = 30_000L;         // <= 0:30.00
     public static final long OVERDRIVE_MARATHON_MIN_SCORE = 400_000L;   // Clear with >= 400,000
@@ -21,8 +24,8 @@ public class PlayerProfile {
     private long bestSprintTimeMs = Long.MAX_VALUE;
     private long bestMarathonScore = 0L;
     private long bestUltraScore = 0L;
-    private boolean master10GM = false;
-    private boolean master11GM = false;
+    private boolean masterGM = false;
+    private boolean masterExtraGM = false;
 
     // Volume
     public static final double DEFAULT_MASTER_VOLUME = 1.0;
@@ -38,7 +41,7 @@ public class PlayerProfile {
     private boolean vsyncEnabled = true;
 
     // Sticky unlock flags: once unlocked, modes stay unlocked permanently
-    private boolean master11Unlocked = false;
+    private boolean masterExtraUnlocked = false;
     private boolean overdriveUnlocked = false;
 
     public PlayerProfile() {}
@@ -53,7 +56,8 @@ public class PlayerProfile {
             boolean master10GM,
             boolean master11GM,
             boolean master11Unlocked,
-            boolean overdriveUnlocked
+            boolean overdriveUnlocked,
+            boolean tutorialCompleted
     ) {
         if (loadedScores != null) {
             this.scoreManager.replaceAll(loadedScores);
@@ -67,12 +71,29 @@ public class PlayerProfile {
         this.bestSprintTimeMs = bestSprintTimeMs;
         this.bestMarathonScore = bestMarathonScore;
         this.bestUltraScore = bestUltraScore;
-        this.master10GM = master10GM;
-        this.master11GM = master11GM;
-        this.master11Unlocked = master11Unlocked;
+        this.masterGM = master10GM;
+        this.masterExtraGM = master11GM;
+        this.masterExtraUnlocked = master11Unlocked;
         this.overdriveUnlocked = overdriveUnlocked;
+        this.tutorialCompleted = tutorialCompleted; // <-- Add this line
 
         recalculateUnlocks();
+    }
+    // Tutorial flag for fresh profile
+    public boolean isFirstTime() {
+        return !tutorialCompleted;
+    }
+
+    public boolean isTutorialCompleted() {
+        return tutorialCompleted;
+    }
+
+    public boolean markTutorialCompleted() {
+        if (this.tutorialCompleted) {
+            return false;
+        }
+        this.tutorialCompleted = true;
+        return true;
     }
 
     /**
@@ -80,17 +101,20 @@ public class PlayerProfile {
      *
      * @return true if a new game mode was unlocked during this run.
      */
+//    if (mode == GameMode.TUTORIAL) {
+//        return false;
+//    }
     public boolean recordRun(
             GameMode mode,
             ScoreRecord record,
             boolean isClear,
             boolean achievedGM
     ) {
-        if (mode == null || record == null) {
+        if (mode == null || record == null || mode == GameMode.TUTORIAL) {
             return false;
         }
 
-        boolean wasM11Unlocked = isMaster11Unlocked();
+        boolean wasM11Unlocked = isMasterExtraUnlocked();
         boolean wasOdUnlocked = isOverdriveUnlocked();
 
         long elapsedMs = record.elapsedMs();
@@ -119,51 +143,51 @@ public class PlayerProfile {
             }
             case MASTER -> {
                 if (achievedGM || "GM".equalsIgnoreCase(record.grade())) {
-                    master10GM = true;
+                    masterGM = true;
                 }
             }
             case MASTER_EXTRA -> {
                 if (achievedGM || "GM".equalsIgnoreCase(record.grade())) {
-                    master11GM = true;
+                    masterExtraGM = true;
                 }
             }
             default -> {}
         }
 
         recalculateUnlocks();
-        return (!wasM11Unlocked && isMaster11Unlocked()) || (!wasOdUnlocked && isOverdriveUnlocked());
+        return (!wasM11Unlocked && isMasterExtraUnlocked()) || (!wasOdUnlocked && isOverdriveUnlocked());
     }
 
     public void recalculateUnlocks() {
-        if (master10GM) {
-            master11Unlocked = true;
+        if (masterGM) {
+            masterExtraUnlocked = true;
         }
         if (bestSprintTimeMs <= OVERDRIVE_SPRINT_MAX_MS
                 && bestMarathonScore >= OVERDRIVE_MARATHON_MIN_SCORE
                 && bestUltraScore >= OVERDRIVE_ULTRA_MIN_SCORE
-                && master10GM
-                && master11GM) {
+                && masterGM
+                && masterExtraGM) {
             overdriveUnlocked = true;
         }
     }
 
     public boolean unlockAll() {
-        boolean changed = !master11Unlocked || !overdriveUnlocked;
-        this.master11Unlocked = true;
+        boolean changed = !masterExtraUnlocked || !overdriveUnlocked;
+        this.masterExtraUnlocked = true;
         this.overdriveUnlocked = true;
         return changed;
     }
 
     public boolean isModeUnlocked(GameMode mode) {
         return switch (mode) {
-            case MASTER_EXTRA -> isMaster11Unlocked();
+            case MASTER_EXTRA -> isMasterExtraUnlocked();
             case OVERDRIVE -> isOverdriveUnlocked();
             default -> true;
         };
     }
 
-    public boolean isMaster11Unlocked() {
-        return master11Unlocked || master10GM;
+    public boolean isMasterExtraUnlocked() {
+        return masterExtraUnlocked || masterGM;
     }
 
     public boolean isOverdriveUnlocked() {
@@ -171,8 +195,8 @@ public class PlayerProfile {
                 bestSprintTimeMs <= OVERDRIVE_SPRINT_MAX_MS
                         && bestMarathonScore >= OVERDRIVE_MARATHON_MIN_SCORE
                         && bestUltraScore >= OVERDRIVE_ULTRA_MIN_SCORE
-                        && master10GM
-                        && master11GM
+                        && masterGM
+                        && masterExtraGM
         );
     }
 
@@ -244,6 +268,6 @@ public class PlayerProfile {
     public long getBestSprintTimeMs()   { return bestSprintTimeMs; }
     public long getBestMarathonScore()  { return bestMarathonScore; }
     public long getBestUltraScore()     { return bestUltraScore; }
-    public boolean isMaster10GM()       { return master10GM; }
-    public boolean isMaster11GM()       { return master11GM; }
+    public boolean isMasterGM()       { return masterGM; }
+    public boolean isMasterExtraGM()       { return masterExtraGM; }
 }

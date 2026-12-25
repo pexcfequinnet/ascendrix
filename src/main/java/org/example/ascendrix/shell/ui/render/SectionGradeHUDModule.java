@@ -1,10 +1,12 @@
 package org.example.ascendrix.shell.ui.render;
 
-import org.example.ascendrix.core.mode.master.RollGrade;
+import org.example.ascendrix.core.mode.master.MasterGrade;
 import org.example.ascendrix.core.mode.master_extra.MasterExtraGrade;
 import org.example.ascendrix.core.mode.overdrive.OverdriveGrade;
 import org.example.ascendrix.core.state.HUDState;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
+
+import java.util.Locale;
 
 public final class SectionGradeHUDModule {
 
@@ -83,11 +85,12 @@ public final class SectionGradeHUDModule {
     public static int resolveGradeColor(String grade, boolean rollCleared) {
         if (grade != null) {
             String trimmed = grade.trim();
-            if (MasterExtraGrade.GM_S.label().equalsIgnoreCase(trimmed)
+            if (MasterGrade.GM_S.label().equalsIgnoreCase(trimmed)
+                    || MasterExtraGrade.GM_S.label().equalsIgnoreCase(trimmed)
                     || OverdriveGrade.GM_S.label().equalsIgnoreCase(trimmed)) {
                 return Sdl3UiRenderer.ACCENT_GOLD;
             }
-            if (RollGrade.GM.label().equalsIgnoreCase(trimmed)
+            if (MasterGrade.GM.label().equalsIgnoreCase(trimmed)
                     || MasterExtraGrade.GM.label().equalsIgnoreCase(trimmed)
                     || OverdriveGrade.GM.label().equalsIgnoreCase(trimmed)) {
                 return Sdl3UiRenderer.ACCENT_CYAN;
@@ -102,26 +105,39 @@ public final class SectionGradeHUDModule {
 
     /**
      * Renders the centered GRADE block inside the unified card between the section divider
-     * and the bottom timer divider.
+     * and the bottom timer divider. Displays the internal numeric grade value below the
+     * rank label when provided (Master only).
      */
     public static void renderCenteredGrade(Sdl3UiRenderer ui,
                                            HUDState hud,
                                            float sectionTop,
                                            float sectionBottom) {
         String rawGrade = (hud.getGrade() != null) ? hud.getGrade() : "";
-        String displayGrade = RollGrade.GM.label().equalsIgnoreCase(rawGrade)
-                ? OverdriveGrade.GM.label()
-                : rawGrade;
+        // Keep your existing GM shortening and resolveGradeColor(...) call here
+        String displayGrade = "Grand Master".equalsIgnoreCase(rawGrade) ? "GM" : rawGrade;
         int gradeColor = resolveGradeColor(displayGrade, hud.isRollCleared());
 
+        boolean showValue = hud.hasGradeValue();
+        float labelFont = 11f;
         float gradeFont = 26f;
-        float blockH = 11f + 7f + gradeFont;
+        float valueFont = 11f;
+        float valueGap  = 4f;
+
+        float blockH = labelFont + 7f + gradeFont
+                + (showValue ? (valueGap + valueFont) : 0f);
         float startY = sectionTop + (sectionBottom - sectionTop - blockH) * 0.5f;
 
-        ui.drawText("GRADE", BaseHUDRenderer.LEFT_CENTER_X, startY, 11f,
+        ui.drawText("GRADE", BaseHUDRenderer.LEFT_CENTER_X, startY, labelFont,
                 Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
         ui.drawText(displayGrade, BaseHUDRenderer.LEFT_CENTER_X, startY + 18f, gradeFont,
                 gradeColor, Align.CENTER);
+
+        if (showValue) {
+            String valueStr = String.format(Locale.US, "(%.1f)", hud.getGradeValue());
+            ui.drawText(valueStr, BaseHUDRenderer.LEFT_CENTER_X,
+                    startY + 18f + gradeFont + valueGap, valueFont,
+                    Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
+        }
     }
 
     /**
@@ -141,6 +157,7 @@ public final class SectionGradeHUDModule {
         float borderW = GameRenderer.BOARD_W + 4f;
         float borderH = GameRenderer.BOARD_H + 4f;
 
+        // Outer soft glow + primary border stroke aligned over the playfield frame
         ui.strokeRect(borderX - 2f, borderY - 2f, borderW + 4f, borderH + 4f,
                 4.0f, BaseHUDRenderer.withAlpha(flashColor, alpha * 0.45f));
         ui.strokeRect(borderX, borderY, borderW, borderH,

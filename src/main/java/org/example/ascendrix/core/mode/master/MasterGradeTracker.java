@@ -5,6 +5,9 @@ import org.example.ascendrix.core.mode.RollPhase;
 
 public class MasterGradeTracker {
 
+    private static final double EPS = 1e-9;
+    private static final MasterGrade MAX_NORMAL_GRADE = MasterGrade.M;
+
     private static final double[][] LINE_CLEAR_VALUES = {
             {0.1, 0.2, 0.4, 0.6}, // NORMAL
             {0.2, 0.3, 0.6, 0.9}, // FADING roll
@@ -20,64 +23,96 @@ public class MasterGradeTracker {
 
     private RollPhase rollPhase = RollPhase.NORMAL;
     private double grade = 0.0;
-    private double rollGrade = 0.0;
     private double comboBonus = INITIAL_COMBO_BONUS;
     private int combo = 0;
 
     private MasterGrade currentGrade = MasterGrade.G9;
-    private RollGrade currentRollGrade = RollGrade.MK;
+    private MasterGrade maxGrade = MAX_NORMAL_GRADE;
+    private boolean rollCompleted = false;
 
-    /* ========================== GRADE PROGRESSION ========================== */
+    /* ========================== PHASE & CAPS ========================== */
 
-    public void decay(int tier, RollPhase phase) {
-        int tierIndex = Math.clamp(tier - 1, 0, DECAY_LEVEL.length - 1);
-        double decayAmount = DECAY_LEVEL[tierIndex];
+    public void setPhase(RollPhase phase) {
+        this.rollPhase = (phase != null) ? phase : RollPhase.NORMAL;
+        this.maxGrade = getPhaseCap(this.rollPhase);
+        if (this.rollPhase == RollPhase.NORMAL) {
+            this.rollCompleted = false;
+        }
+        updateGrade();
+    }
 
-        if (phase == RollPhase.NORMAL) {
-            double floor = getFloor(MasterGrade.values(), currentGrade);
-            grade = Math.max(floor, grade - decayAmount);
-        } else if (canAdvanceRollGrade()) {
-            double floor = (rollGrade < RollGrade.MK.threshold())
-                    ? 0.0
-                    : getFloor(RollGrade.values(), currentRollGrade);
-            rollGrade = Math.max(floor, rollGrade - decayAmount);
+    public void completeRoll(double clearBonus) {
+        this.rollCompleted = true;
+        addGradeValue(clearBonus);
+    }
+
+    private MasterGrade getPhaseCap(RollPhase phase) {
+        return switch (phase) {
+            case NORMAL    -> MAX_NORMAL_GRADE;
+            case FADING    -> MasterGrade.MM;
+            case INVISIBLE -> MasterGrade.GM_S;
+        };
+    }
+
+    private void clampGradeToPhase() {
+        double maxAllowed = (rollPhase == RollPhase.NORMAL)
+                ? getFloor(MAX_NORMAL_GRADE)
+                : getFloor(maxGrade) + maxGrade.threshold();
+
+        if (grade > maxAllowed) {
+            grade = maxAllowed;
+        }
+        if (grade < 0.0) {
+            grade = 0.0;
         }
     }
 
-    public void calculate(int lines, SpinType spin, int tier, RollPhase phase) {
+    private void updateCurrentGrade() {
+        MasterGrade resolved = fromValue(grade);
+        MasterGrade displayCap = (rollPhase != RollPhase.NORMAL && !rollCompleted)
+                ? MAX_NORMAL_GRADE
+                : maxGrade;
+
+        currentGrade = (resolved.ordinal() > displayCap.ordinal())
+                ? displayCap
+                : resolved;
+    }
+
+    /* ========================== GRADE PROGRESSION ========================== */
+
+    public void decay(int tier) {
+        int tierIndex = Math.clamp(tier - 1, 0, DECAY_LEVEL.length - 1);
+        MasterGrade earnedGrade = fromValue(grade);
+        double floor = getFloor(earnedGrade);
+        grade = Math.max(floor, grade - DECAY_LEVEL[tierIndex]);
+        updateCurrentGrade();
+    }
+
+    public void calculate(int lines, SpinType spin, int tier) {
         if (lines <= 0) {
-            combo = 0;
+            resetCombo();
             return;
         }
 
         double earnedCombo = computeComboBonus(lines);
         if (lines >= 2) {
-            combo++;
-            comboBonus = Math.min(comboBonus + COMBO_BONUS_STEP, MAX_COMBO_BONUS);
             earnedCombo += comboBonus;
         }
 
         SpinType effectiveSpin = (spin != null) ? spin : SpinType.NONE;
         double spinBonus = switch (effectiveSpin) {
-            case T_SPIN -> (phase == RollPhase.INVISIBLE) ? 0.04 : 0.02;
+            case T_SPIN -> (rollPhase == RollPhase.INVISIBLE) ? 0.04 : 0.02;
             case NONE   -> 0.0;
-            default     -> (phase == RollPhase.INVISIBLE) ? 0.015 : 0.01;
+            default     -> (rollPhase == RollPhase.INVISIBLE) ? 0.015 : 0.01;
         };
 
         int tierIndex = Math.clamp(tier - 1, 0, SPEED_LEVEL.length - 1);
-        double multiplier = (phase == RollPhase.NORMAL) ? SPEED_LEVEL[tierIndex] : 1.0;
+        double multiplier = (rollPhase == RollPhase.NORMAL) ? SPEED_LEVEL[tierIndex] : 1.0;
         int lineIndex = Math.clamp(lines - 1, 0, 3);
-        double basePoints = LINE_CLEAR_VALUES[phase.ordinal()][lineIndex] + spinBonus;
+        double basePoints = LINE_CLEAR_VALUES[rollPhase.ordinal()][lineIndex] + spinBonus;
 
-        if (rollPhase != RollPhase.NORMAL) {
-            if (canAdvanceRollGrade()) {
-                rollGrade += basePoints + earnedCombo;
-            }
-        } else {
-            grade += (basePoints * multiplier) + earnedCombo;
-        }
-
-        updateGrade(phase);
+        grade += (basePoints * multiplier) + earnedCombo;
+        updateGrade();
     }
 
     private double computeComboBonus(int lines) {
@@ -95,102 +130,58 @@ public class MasterGradeTracker {
 
     public void addGradeValue(double amount) {
         this.grade += amount;
-        updateGrade(rollPhase);
+        updateGrade();
     }
 
     public void applyRegret() {
         MasterGrade previous = (currentGrade.ordinal() > 0)
                 ? MasterGrade.values()[currentGrade.ordinal() - 1]
                 : MasterGrade.G9;
-        grade = getFloor(MasterGrade.values(), previous);
+        grade = getFloor(previous);
         currentGrade = previous;
     }
 
-    public void setPhase(RollPhase phase, double overflow) {
-        this.rollPhase = (phase != null) ? phase : RollPhase.NORMAL;
-        if (this.rollPhase != RollPhase.NORMAL && currentGrade == MasterGrade.M) {
-            this.rollGrade = Math.max(0.0, overflow);
-        } else {
-            this.rollGrade = 0.0;
-        }
-        this.currentRollGrade = RollGrade.MK;
-        updateGrade(this.rollPhase);
-    }
-
-    private void updateGrade(RollPhase phase) {
-        if (phase == RollPhase.NORMAL) {
-            currentGrade = fromValue(MasterGrade.values(), grade);
-        } else if (canAdvanceRollGrade()) {
-            currentRollGrade = fromValue(RollGrade.values(), rollGrade);
-            // Cap at MM for FADING roll, GM for INVISIBLE roll
-            RollGrade cap = (phase == RollPhase.FADING) ? RollGrade.MM : RollGrade.GM;
-            if (currentRollGrade.ordinal() > cap.ordinal()) {
-                currentRollGrade = cap;
-            }
-        }
-    }
-
-    private boolean canAdvanceRollGrade() {
-        return rollPhase != RollPhase.NORMAL && currentGrade == MasterGrade.M;
+    private void updateGrade() {
+        clampGradeToPhase();
+        updateCurrentGrade();
     }
 
     /* ========================== QUERIES & THRESHOLDS ========================== */
 
     public String getDisplayGrade() {
-        return getActiveGrade().label();
+        return currentGrade.label();
     }
 
-    public RollPhase.GradeScale getActiveGrade() {
-        if (rollPhase == RollPhase.NORMAL || currentGrade != MasterGrade.M) {
-            return currentGrade;
-        }
-        if (rollGrade < RollGrade.MK.threshold()) {
-            return currentGrade; // Displays MasterGrade.M ("Master") from 0.0 to 1.199
-        }
-        return currentRollGrade; // Displays MK ("MasterK") at 1.2+
+    public MasterGrade getActiveGrade() {
+        return currentGrade;
     }
 
     public double getProgressToNextGrade() {
-        updateGrade(rollPhase);
-        if (rollPhase == RollPhase.NORMAL || !canAdvanceRollGrade()) {
-            double floor = getFloor(MasterGrade.values(), currentGrade);
-            return Math.clamp((grade - floor) / currentGrade.threshold(), 0.0, 1.0);
-        }
-        if (rollGrade < RollGrade.MK.threshold()) {
-            return Math.clamp(rollGrade / RollGrade.MK.threshold(), 0.0, 1.0);
-        }
-        double floor = getFloor(RollGrade.values(), currentRollGrade);
-        return Math.clamp((rollGrade - floor) / currentRollGrade.threshold(), 0.0, 1.0);
+        updateGrade();
+        double floor = getFloor(currentGrade);
+        return Math.clamp((grade - floor) / currentGrade.threshold(), 0.0, 1.0);
     }
 
-    public double getGradeOverflow() {
-        if (currentGrade != MasterGrade.M) {
-            return 0.0;
-        }
-        double floor = getFloor(MasterGrade.values(), MasterGrade.M);
-        double ceiling = floor + MasterGrade.M.threshold();
-        return Math.max(0.0, grade - ceiling);
-    }
-
-    public <T extends Enum<T> & RollPhase.GradeScale> double getFloor(T[] values, T target) {
+    public double getFloor(MasterGrade target) {
         double cumulative = 0.0;
-        for (T g : values) {
+        for (MasterGrade g : MasterGrade.values()) {
             if (g == target) return cumulative;
             cumulative += g.threshold();
         }
         return 0.0;
     }
 
-    private <T extends Enum<T> & RollPhase.GradeScale> T fromValue(T[] values, double value) {
+    private MasterGrade fromValue(double value) {
         double cumulative = 0.0;
-        for (T g : values) {
+        for (MasterGrade g : MasterGrade.values()) {
             cumulative += g.threshold();
-            if (value < cumulative) return g;
+            if (value < cumulative - EPS) return g;
         }
-        return values[values.length - 1];
+        return MasterGrade.values()[MasterGrade.values().length - 1];
     }
 
-    public MasterGrade getCurrentGrade()      { return currentGrade; }
-    public double getGrade()                  { return grade; }
-    public int getCombo()                     { return combo; }
+    public MasterGrade getCurrentGrade() { return currentGrade; }
+    public MasterGrade getMaxGrade()     { return maxGrade; }
+    public double getGrade()             { return grade; }
+    public int getCombo()                { return combo; }
 }

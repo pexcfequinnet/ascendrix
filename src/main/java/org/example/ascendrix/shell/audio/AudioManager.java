@@ -75,6 +75,12 @@ public class AudioManager {
     private SourceDataLine mixerLine;
     private Thread mixerThread;
 
+    // Section-locked BGM speed state (shell-only; guarded by `this`)
+    private GameMode trackedBgmMode;
+    private int lastBgmSection = -1;
+    private int lastBgmLevel = -1;
+    private int latchedBgmSpeedLevel = -1;
+
     public AudioManager(PlayerProfile profile) {
         this.systemSampleRate = detectSystemSampleRate();
         this.outputFormat = new AudioFormat(
@@ -327,38 +333,103 @@ public class AudioManager {
 
     /* ========================== BACKGROUND MUSIC (BGM) ========================== */
 
-    public void playModeBgm(GameMode mode) {
-        suppressedTrack = null;
-        bgmFadeStartNs = -1L;
-        bgmFadeMultiplier = 1.0;
-        updateModeBgm(mode, 0, 0, 1, false, RollPhase.NORMAL);
-    }
-
-    public void updateModeBgm(GameMode mode, int level, int speedLevel, boolean rollActive, RollPhase rollPhase) {
-        updateModeBgm(mode, level, 0, speedLevel, rollActive, rollPhase);
-    }
-
-    public void updateModeBgm(GameMode mode, int level, int lines, int speedLevel, boolean rollActive, RollPhase rollPhase) {
-        BgmTrack target = BgmTrack.resolve(mode, level, speedLevel, rollActive, rollPhase);
-
-        if (BgmTrack.shouldFadeOutBeforeTransition(mode, level, lines, speedLevel, rollActive, rollPhase)) {
-            if (suppressedTrack != target) {
-                suppressedTrack = target;
-                bgmFadeStartNs = System.nanoTime();
-                bgmFadeMultiplier = 1.0;
-            }
-            updateBgmFadeOut(System.nanoTime());
-            return;
+    private int latchBgmSpeedLevel(GameMode mode, int level, int speedLevel) {
+        if (mode != GameMode.MASTER) {
+            trackedBgmMode = mode;
+            lastBgmSection = -1;
+            lastBgmLevel = -1;
+            latchedBgmSpeedLevel = speedLevel;
+            return speedLevel;
         }
 
-        // Transition point reached (e.g., level 100): lift suppression even if the next section uses the same BgmTrack
-        if (suppressedTrack != null) {
+        int currentSection = Math.max(0, level) / 100;
+        // Re-latch on mode entry, crossing into a new 100-level section,
+        // or moving backwards (retry / restart / debug jump)
+        if (mode != trackedBgmMode
+                || currentSection != lastBgmSection
+                || level < lastBgmLevel) {
+            trackedBgmMode = mode;
+            lastBgmSection = currentSection;
+            latchedBgmSpeedLevel = speedLevel;
+        }
+        lastBgmLevel = level;
+        return latchedBgmSpeedLevel;
+    }
+
+    private void resetBgmSectionTracking() {
+        trackedBgmMode = null;
+        lastBgmSection = -1;
+        lastBgmLevel = -1;
+        latchedBgmSpeedLevel = -1;
+    }
+
+    public void playModeBgm(GameMode mode) {
+        synchronized (this) {
             suppressedTrack = null;
             bgmFadeStartNs = -1L;
             bgmFadeMultiplier = 1.0;
+            resetBgmSectionTracking();
+        }
+        updateModeBgm(mode, 0, 0, 1, false, RollPhase.NORMAL);
+    }
+
+    public void updateModeBgm(GameMode mode,
+                              int level,
+                              int speedLevel,
+                              boolean rollActive,
+                              RollPhase rollPhase) {
+        updateModeBgm(mode, level, 0, speedLevel, rollActive, rollPhase);
+    }
+
+    public void updateModeBgm(GameMode mode,
+                              int level,
+                              int lines,
+                              int speedLevel,
+                              boolean rollActive,
+                              RollPhase rollPhase) {
+        long nowNs = System.nanoTime();
+        BgmTrack trackToPlay = null;
+
+        synchronized (this) {
+            int bgmSpeedLevel = latchBgmSpeedLevel(mode, level, speedLevel);
+            BgmTrack target = BgmTrack.resolve(mode, level, bgmSpeedLevel, rollActive, rollPhase);
+            boolean shouldFade = BgmTrack.shouldFadeOutBeforeTransition(
+                    mode, level, lines, bgmSpeedLevel, speedLevel, rollActive, rollPhase
+            );
+
+            if (shouldFade) {
+                if (suppressedTrack != target) {
+                    suppressedTrack = target;
+                    if (activeBgm != null || loadingTrack != null) {
+                        if (currentTrack != target && loadingTrack != target) {
+                            // Wrong track was active (e.g., debug jump straight into x70..x99)
+                            stopBgmPlayback(false);
+                        } else {
+                            bgmFadeStartNs = nowNs;
+                        }
+                    } else {
+                        bgmFadeStartNs = -1L;
+                        bgmFadeMultiplier = 0.0;
+                    }
+                }
+                updateBgmFadeOut(nowNs);
+                return;
+            }
+
+            // Outside any fade-out window: restore full volume and allow playback
+            if (suppressedTrack != null || bgmFadeStartNs >= 0L || bgmFadeMultiplier < 1.0) {
+                suppressedTrack = null;
+                bgmFadeStartNs = -1L;
+                bgmFadeMultiplier = 1.0;
+            }
+            if (target != currentTrack && target != loadingTrack) {
+                trackToPlay = target;
+            }
         }
 
-        playBgm(target);
+        if (trackToPlay != null) {
+            playBgm(trackToPlay);
+        }
     }
 
     private void updateBgmFadeOut(long nowNs) {
@@ -368,9 +439,9 @@ public class AudioManager {
         if (elapsed >= BGM_FADE_OUT_NS) {
             bgmFadeMultiplier = 0.0;
             if (activeBgm != null || loadingTrack != null) {
-                stopBgm();
-                // Keep multiplier at 0.0 while still inside the fade-out window
-                bgmFadeMultiplier = 0.0;
+                stopBgmPlayback(false); // keeps multiplier at 0.0 and preserves latched speed
+            } else {
+                bgmFadeStartNs = -1L;
             }
         } else {
             bgmFadeMultiplier = Math.clamp(1.0 - ((double) elapsed / BGM_FADE_OUT_NS), 0.0, 1.0);
@@ -385,10 +456,17 @@ public class AudioManager {
 
         final int gen;
         synchronized (this) {
+            if (track == BgmTrack.MENU) {
+                resetBgmSectionTracking();
+            }
             if (track == currentTrack || track == loadingTrack) {
+                suppressedTrack = null;
+                bgmFadeStartNs = -1L;
+                bgmFadeMultiplier = 1.0;
                 return;
             }
-            stopBgm();
+            suppressedTrack = null;
+            stopBgmPlayback(true);
             loadingTrack = track;
             gen = bgmGeneration.get();
         }
@@ -454,13 +532,19 @@ public class AudioManager {
     }
 
     public synchronized void stopBgm() {
+        suppressedTrack = null;
+        resetBgmSectionTracking();
+        stopBgmPlayback(true);
+    }
+
+    private synchronized void stopBgmPlayback(boolean resetFadeToFull) {
         bgmGeneration.incrementAndGet();
         activeBgm = null;
         bgmPaused = false;
         currentTrack = null;
         loadingTrack = null;
         bgmFadeStartNs = -1L;
-        bgmFadeMultiplier = 1.0;
+        bgmFadeMultiplier = resetFadeToFull ? 1.0 : 0.0;
     }
 
     public void shutdown() {

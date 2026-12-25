@@ -174,11 +174,11 @@ public final class OverdriveTables {
     }
 
     private static final long[] SECTION_REGRET_SECONDS = {
-            56, 54, 52, 51, 49, // 0-4   (000-499)   -> sum = 262s (1.75x Torikan pace)
-            56, 54, 53, 51, 49, // 5-9   (500-999)   -> sum = 263s (525s cum = exact 1.75x 300s)
-            30, 29, 28, 26, 24, // 10-14 (1000-1499) -> sum = 112s (~112.5s = 1.5x 75s pace)
-            -1, -1, -1, -1, -1, // 15-19 (1500-1999) -> No regret limit
-            -1, -1, -1, -1, -1  // 20-24 (2000-2499) -> No regret limit
+            56, 54, 52, 51, 49, // 0-4   (000-499)
+            56, 54, 53, 51, 49, // 5-9   (500-999)
+            35, 33, 30, 28, 25, // 10-14 (1000-1499)
+            -1, -1, -1, -1, -1, // 15-19 (1500-1999)
+            -1, -1, -1, -1, -1  // 20-24 (2000-2499)
     };
 
 
@@ -186,7 +186,7 @@ public final class OverdriveTables {
 
     public static long getGarbageInterval(int level, boolean rollActive) {
         // Lv 2500 Roll: Invisible + rising garbage survival (only after board wipe finishes)
-        if (rollActive) return secondsToNs(0.75);
+        if (rollActive) return secondsToNs(1.75);
         if (level >= 2000) return GarbageSpawner.PAUSED;
         // Lv 1500-1999: Fast rising garbage
         if (level >= 1800) return secondsToNs(1);

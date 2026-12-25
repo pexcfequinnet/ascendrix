@@ -53,12 +53,26 @@ public enum BgmTrack {
     public static boolean shouldFadeOutBeforeTransition(GameMode mode,
                                                         int level,
                                                         int lines,
-                                                        int speedLevel,
+                                                        int bgmSpeedLevel,
+                                                        boolean rollActive,
+                                                        RollPhase rollPhase) {
+        return shouldFadeOutBeforeTransition(mode, level, lines, bgmSpeedLevel, bgmSpeedLevel, rollActive, rollPhase);
+    }
+
+    /**
+     * Overload that accepts both section-locked bgmSpeedLevel (for the currently playing track)
+     * and live speedLevel (so a COOL jump of +2 at x80 still triggers the fade-out before x00).
+     */
+    public static boolean shouldFadeOutBeforeTransition(GameMode mode,
+                                                        int level,
+                                                        int lines,
+                                                        int bgmSpeedLevel,
+                                                        int liveSpeedLevel,
                                                         boolean rollActive,
                                                         RollPhase rollPhase) {
         if (mode == null || rollActive) return false;
 
-        BgmTrack current = resolve(mode, level, speedLevel, false, rollPhase);
+        BgmTrack current = resolve(mode, level, bgmSpeedLevel, false, rollPhase);
 
         if (mode == GameMode.MARATHON) {
             if (current == MARATHON_1 && lines >= 73) return true;
@@ -69,13 +83,13 @@ public enum BgmTrack {
             if (level % 100 < 70) return false;
 
             int nextSectionLevel = ((level / 100) + 1) * 100;
-            int nextSpeedLevel = Math.min(speedLevel + 1, 10);
+            int nextBgmSpeedLevel = Math.min(Math.max(bgmSpeedLevel + 1, liveSpeedLevel), 10);
             boolean nextIsRoll = (mode == GameMode.MASTER && nextSectionLevel >= 1000);
 
             BgmTrack upcoming = resolve(
                     mode,
                     nextSectionLevel,
-                    nextSpeedLevel,
+                    nextBgmSpeedLevel,
                     nextIsRoll,
                     nextIsRoll ? RollPhase.FADING : rollPhase
             );
@@ -85,12 +99,17 @@ public enum BgmTrack {
         return false;
     }
 
-    public static BgmTrack resolve(GameMode mode, int level, int speedLevel, boolean rollActive, RollPhase rollPhase) {
+    public static BgmTrack resolve(GameMode mode,
+                                   int level,
+                                   int bgmSpeedLevel,
+                                   boolean rollActive,
+                                   RollPhase rollPhase) {
         if (mode == null) return MENU;
 
         return switch (mode) {
-            case SPRINT -> SPRINT;
-            case ULTRA  -> ULTRA;
+            case TUTORIAL -> MENU;
+            case SPRINT   -> SPRINT;
+            case ULTRA    -> ULTRA;
 
             case MARATHON -> {
                 if (level >= 15) yield MARATHON_3;
@@ -104,8 +123,8 @@ public enum BgmTrack {
                             ? MASTER_ROLL_INVISIBLE
                             : MASTER_ROLL_FADING;
                 }
-                if (speedLevel >= 8 || level >= 700) yield MASTER_3;
-                if (speedLevel >= 6 || level >= 500) yield MASTER_2;
+                if (bgmSpeedLevel >= 8 || level >= 700) yield MASTER_3;
+                if (bgmSpeedLevel >= 6 || level >= 500) yield MASTER_2;
                 yield MASTER_1;
             }
 

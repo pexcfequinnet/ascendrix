@@ -8,6 +8,7 @@ import java.util.Arrays;
 public class FadeMap {
 
     private static final long BOARD_FADE_INTERVAL_NS  = 100_000_000L;   // 100 ms per row
+    public  static final long END_WIPE_INTERVAL_NS    = 235_000_000L;   // 235 ms/row (<= 5.0 s on full 20-row board)
     private static final long FADING_DELAY_NS         = 3_000_000_000L; // 3.0 s default visible before fade
     private static final long FADING_DURATION_NS      = 600_000_000L;   // 600 ms default fade-out
     private static final long INVISIBLE_DURATION_NS   = 100_000_000L;   // 100 ms flash on lock
@@ -24,7 +25,8 @@ public class FadeMap {
     private long boardFadeCompleteTime = -1L;
     private long currentFrameTime = -1L;
     private RollPhase pendingRollPhase = RollPhase.NORMAL;
-    // TODO: FIND A WAY TO RECORD PIECES, THEN FADE BOTTOM UP
+    private int stopRow = 0;
+    private long fadeIntervalNs = BOARD_FADE_INTERVAL_NS;
     /* ========================== NON-WIPING FADING ========================== */
 
     public void activateFading(long now, long fadingDelayNs, long fadingDurationNs) {
@@ -53,26 +55,42 @@ public class FadeMap {
 
     /* ========================== BOARD WIPE FADE ========================== */
 
+    public int getFadeRow() {
+        return fadeRow;
+    }
+
+    public boolean willWipeRow(long now) {
+        return fadingBoard
+                && (now - lastFadeTime >= fadeIntervalNs)
+                && fadeRow >= 0;
+    }
+
+
 
     public void triggerBoardFade(int totalRows, RollPhase currentPhase, long now) {
+        triggerBoardFade(totalRows, 0, BOARD_FADE_INTERVAL_NS, currentPhase, now);
+    }
+
+    public void triggerBoardFade(int totalRows, int stopRow, long rowIntervalNs,
+                                 RollPhase currentPhase, long now) {
         this.pendingRollPhase = (currentPhase != null) ? currentPhase : RollPhase.NORMAL;
-        this.phase = RollPhase.NORMAL; // Keep blocks visible during the bottom-to-top wipe
+        this.phase = RollPhase.NORMAL; // Keep blocks visible during wipe
         this.fadingBoard = true;
         this.fadeRow = totalRows - 1;
+        this.stopRow = stopRow;
+        this.fadeIntervalNs = Math.max(1L, rowIntervalNs);
         this.lastFadeTime = now;
-        this.boardFadeCompleteTime = -1L; // Forces getAlpha(x, y) to return 1.0 during wipe
+        this.boardFadeCompleteTime = -1L; // Forces getAlpha(x, y) == 1.0 during wipe
         this.customFadingDelayNs = FADING_DELAY_NS;
         this.customFadingDurationNs = FADING_DURATION_NS;
         clearSpawnTimes();
     }
 
-
-
     public void updateBoardFade(long now, TetrominoType[][] board) {
         this.currentFrameTime = now;
 
         if (!fadingBoard) return;
-        if (now - lastFadeTime < BOARD_FADE_INTERVAL_NS) return;
+        if (now - lastFadeTime < fadeIntervalNs) return;
 
         if (fadeRow >= 0 && fadeRow < board.length) {
             Arrays.fill(board[fadeRow], null);
@@ -82,7 +100,7 @@ public class FadeMap {
         fadeRow--;
         lastFadeTime = now;
 
-        if (fadeRow < 0) {
+        if (fadeRow < stopRow) {
             fadingBoard = false;
             this.phase = pendingRollPhase;
             boardFadeCompleteTime = now;
@@ -148,7 +166,9 @@ public class FadeMap {
     }
 
     public void resetFadeStatus() {
-        this.phase = RollPhase.NORMAL;
+        this.pendingRollPhase = RollPhase.NORMAL;
+        this.stopRow = 0;
+        this.fadeIntervalNs = BOARD_FADE_INTERVAL_NS;
         this.fadingBoard = false;
         this.boardFadeCompleteTime = -1L;
         this.fadeRow = -1;

@@ -10,6 +10,7 @@ import org.example.ascendrix.core.mechanics.rotation.SpinType;
 import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.mode.ModeRuleset;
 import org.example.ascendrix.core.mode.RollPhase;
+import org.example.ascendrix.core.mode.TutorialRuleset;
 import org.example.ascendrix.core.piece.ActivePiece;
 import org.example.ascendrix.core.piece.HoldSlot;
 import org.example.ascendrix.core.piece.TetrominoQueue;
@@ -20,8 +21,9 @@ import java.util.Random;
 
 public class GameSession {
 
+
     public enum SoundCue {
-        MOVE, ROTATE, ROTATE_180, SOFT_DROP, HARD_DROP, LOCK, HOLD, IRS, IHS,
+        MOVE, ROTATE, SOFT_DROP, HARD_DROP, LOCK, HOLD, IRS, IHS,
         LINE_CLEAR, LINE_CLEAR_QUAD,
         SPIN, BACK_TO_BACK, PERFECT_CLEAR,
         COMBO_1, COMBO_2, COMBO_3, COMBO_4, COMBO_5,
@@ -90,6 +92,7 @@ public class GameSession {
 
     private static final int SPAWN_X = 3;
     private static final int MAX_PUSH_UP_ROWS = 2;
+    private static final int VISIBLE_TOP_ROW = Board.ROWS - 20; // Row 4 (rows 0..3 are hidden buffer)
     private static final long PERFECT_CLEAR_DURATION_NS = 750_000_000L;
     private static final long COUNTDOWN_STEP_NS = 1_000_000_000L;
     private static final long SOFT_DROP_SE_COOLDOWN_NS = 60_000_000L;
@@ -129,6 +132,8 @@ public class GameSession {
 
     private boolean waitingToSpawn = false;
     private boolean waitingForClearAnim = false;
+    private long clearEventSeq = 0L;
+    private LineClearSnapshot lastClearSnapshot = null;
     private long clearAnimStart = -1L;
     private long clearAnimNs = 0L;
     private long perfectClearDisplayTime = -1L;
@@ -168,10 +173,15 @@ public class GameSession {
     }
 
     /* ========================== LIFECYCLE ========================== */
-
+    public void respawnTutorialPiece() {
+        waitingToSpawn = false;
+        waitingForClearAnim = false;
+        spawnBlock(lastTick, true);
+    }
     public void start(long now) {
         phase = GamePhase.COUNTDOWN;
         phaseBeforePause = GamePhase.COUNTDOWN;
+        lastClearSnapshot = null;
         lastTick = now;
         lastInputTick = now;
         lastSoftDropCueTime = -1L;
@@ -252,6 +262,12 @@ public class GameSession {
             board.updateFade(nowNs);
             return;
         }
+
+        if (phase.isTerminal()) {
+            board.updateFade(nowNs);
+            return;
+        }
+
         if (!phase.isPlayable()) {
             return;
         }
@@ -305,29 +321,49 @@ public class GameSession {
         waitingToSpawn = false;
         waitingForClearAnim = false;
         timer.pause(now);
+        triggerEndBoardWipe(now);
+    }
 
-        if (hasBlocksOnBoard()) {
-            FadeMap fm = board.getFadeMap();
-            if (fm == null) {
-                fm = new FadeMap();
-                board.setFadeMap(fm);
-            }
-            fm.triggerBoardFade(Board.ROWS, RollPhase.NORMAL, now);
+    private void triggerEndBoardWipe(long now) {
+        int topRow = findHighestVisibleOccupiedRow();
+        if (topRow < 0) return;
+
+        FadeMap fm = board.getFadeMap();
+        if (fm == null) {
+            fm = new FadeMap();
+            board.setFadeMap(fm);
         }
+        // topRow - 1 adds one 235ms settle beat for the final row's shards
+        // Full 20-row visible board: 21 * 235ms = 4.935s (max <= 5.0s)
+        fm.triggerBoardFade(Board.ROWS, topRow - 1, FadeMap.END_WIPE_INTERVAL_NS, RollPhase.NORMAL, now);
     }
 
-    public boolean isClearWipeAnimating() {
-        return phase == GamePhase.CLEARED && board.isFading();
+    private int findHighestVisibleOccupiedRow() {
+        TetrominoType[][] grid = board.getRawGrid();
+        for (int y = VISIBLE_TOP_ROW; y < Board.ROWS; y++) {
+            for (int x = 0; x < Board.COLS; x++) {
+                if (grid[y][x] != null || board.isGarbageCell(y, x)) {
+                    return y;
+                }
+            }
+        }
+        return -1;
     }
 
-    private boolean hasBlocksOnBoard() {
+    private int findHighestOccupiedRow() {
         TetrominoType[][] grid = board.getRawGrid();
         for (int y = 0; y < Board.ROWS; y++) {
             for (int x = 0; x < Board.COLS; x++) {
-                if (grid[y][x] != null) return true;
+                if (grid[y][x] != null || board.isGarbageCell(y, x)) {
+                    return y;
+                }
             }
         }
-        return false;
+        return -1;
+    }
+
+    public boolean isClearWipeAnimating() {
+        return phase.isTerminal() && board.isFading();
     }
 
     public void topOut() {
@@ -339,8 +375,14 @@ public class GameSession {
     }
 
     public void gameOver() {
+        if (phase.isTerminal()) return;
+        long now = currentNow();
         phase = GamePhase.GAME_OVER;
-        timer.pause(currentNow());
+        current = null;
+        waitingToSpawn = false;
+        waitingForClearAnim = false;
+        timer.pause(now);
+        triggerEndBoardWipe(now);
     }
 
     public boolean canControlPiece() {
@@ -470,6 +512,9 @@ public class GameSession {
             spawnBlock(now, false);
         } else {
             TetrominoType swapped = holdSlot.swap(currentType);
+            if (ruleset instanceof TutorialRuleset tutorial) {
+                tutorial.notifyPieceHeld();
+            }
             int baseSpawnY = getSpawnYOffset(swapped);
             current = new ActivePiece(swapped, SPAWN_X, baseSpawnY);
 
@@ -527,8 +572,8 @@ public class GameSession {
         }
         if (rows > 0) {
             pendingDropRows += rows;
-            pendingDropType = TetrominoQueue.DropType.HARD;
         }
+        pendingDropType = TetrominoQueue.DropType.HARD;
         notifyMoveOrRotate(now);
         emitCue(SoundCue.HARD_DROP);
         lockBlock(now, ruleset.getFadeMap());
@@ -541,11 +586,13 @@ public class GameSession {
     private void rotate(RotationDirection dir, long now, boolean playSound) {
         if (waitingToSpawn || waitingForClearAnim || board.isFading() || current == null) return;
 
-        boolean rotated = ruleset.getRotationSystem().tryRotate(current, dir, board);
-        if (rotated) {
+        if (ruleset.getRotationSystem().tryRotate(current, dir, board)) {
             applyInstantGravityIf20G();
             notifyMoveOrRotate(now);
             current.onRotated();
+            if (ruleset instanceof TutorialRuleset tutorial) {
+                tutorial.notifyPieceRotated();
+            }
             if (playSound) {
                 emitCue(SoundCue.ROTATE);
             }
@@ -578,8 +625,21 @@ public class GameSession {
                 ruleset.isDecolorActive()
         );
 
+        long clearAnimDuration = ruleset.getARE().getClearAnimNs();
+        LineClearSnapshot clearSnap = board.captureLineClearSnapshot(
+                clearEventSeq + 1L,
+                now,
+                clearAnimDuration,
+                ruleset.isDecolorActive()
+        );
+        if (clearSnap != null) {
+            clearEventSeq++;
+            lastClearSnapshot = clearSnap;
+        }
+
         int cleared = board.clearFullLines();
         int pieceIdx = lockedPieceCount++;
+
         if (pieceLockListener != null) {
             pieceLockListener.onPieceLocked(
                     pieceIdx,
@@ -623,6 +683,10 @@ public class GameSession {
             comboCount = 0;
         }
 
+        if (ruleset instanceof TutorialRuleset tutorial) {
+            tutorial.notifyDropType(pendingDropType);
+        }
+
         ruleset.onPiecePlaced(this);
         if (perfectClear) {
             triggerPerfectClear(now);
@@ -636,6 +700,10 @@ public class GameSession {
         pendingDropRows = 0;
         pendingDropType = TetrominoQueue.DropType.NONE;
         current = null;
+
+        if (phase.isTerminal()) {
+            return;
+        }
 
         if (cleared > 0) {
             triggerLineClearAnim(ruleset.getARE().getClearAnimNs(), now);
@@ -783,7 +851,10 @@ public class GameSession {
     public ModeRuleset getRuleset()        { return ruleset; }
     public GameTimer getTimer()            { return timer; }
     public GamePhase getPhase()            { return phase; }
+    public HoldSlot getHoldSlot() {
 
+        return holdSlot;
+    }
     public int getCountdown()              { return countdown; }
     public boolean isSpawning()            { return waitingToSpawn; }
     public boolean isWaitingForClearAnim() { return waitingForClearAnim; }
@@ -792,4 +863,7 @@ public class GameSession {
     public int[][] getLastLockedBlocks()   { return lastLockedBlocks; }
     public int getLastLockedX()            { return lastLockedX; }
     public int getLastLockedY()            { return lastLockedY; }
+    public LineClearSnapshot getLastClearSnapshot() {
+        return lastClearSnapshot;
+    }
 }

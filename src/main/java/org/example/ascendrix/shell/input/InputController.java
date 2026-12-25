@@ -1,0 +1,246 @@
+package org.example.ascendrix.shell.input;
+
+import org.example.ascendrix.shell.StorageAdapter;
+import org.example.ascendrix.shell.input.KeyBindingConfig.InputAction;
+import org.example.ascendrix.core.mechanics.rotation.RotationDirection;
+import org.example.ascendrix.core.state.GameSession;
+
+public class InputController {
+
+    private final KeyBindingConfig bindingConfig;
+
+    private GameSession session;
+    private InputBuffer inputBuffer;
+
+    private boolean lastWasLeft = true;
+    private RotationDirection lastRotationHeld = RotationDirection.NONE;
+    private long lastEventTs = 0L;
+
+    private boolean left;
+    private boolean right;
+    private boolean softDrop;
+    private boolean rotateCW;
+    private boolean rotateCCW;
+    private boolean rotate180;
+    private boolean hardDrop;
+    private boolean hold;
+
+    public InputController(KeyBindingConfig bindingConfig, StorageAdapter storageAdapter) {
+        this.bindingConfig = bindingConfig;
+
+        if (!storageAdapter.loadKeybinds(bindingConfig)) {
+            bindingConfig.resetToDefaults();
+            storageAdapter.saveKeybinds(bindingConfig);
+        }
+    }
+
+    public void attachSession(GameSession session, InputBuffer inputBuffer) {
+        this.session = session;
+        this.inputBuffer = inputBuffer;
+        resetState();
+    }
+
+    public void detachSession() {
+        resetState();
+        this.session = null;
+        this.inputBuffer = null;
+    }
+
+    /* ========================== SDL3 RAW KEY & GAMEPAD EVENTS ========================== */
+
+    public void onKeyDown(GameKey key, boolean isRepeat, long timestampNs) {
+        if (isRepeat || key == null || key == GameKey.UNKNOWN) return;
+        if (session == null || inputBuffer == null) return;
+
+        recordTimestamp(timestampNs);
+        handleDebugShortcuts(key);
+
+        InputAction action = bindingConfig.getActionForKey(key);
+        if (action != null) {
+            onActionDown(action, timestampNs);
+        }
+    }
+
+    public void onKeyUp(GameKey key) {
+        onKeyUp(key, currentClockNs());
+    }
+
+    public void onKeyUp(GameKey key, long timestampNs) {
+        if (key == null || key == GameKey.UNKNOWN || inputBuffer == null) return;
+
+        recordTimestamp(timestampNs);
+        InputAction action = bindingConfig.getActionForKey(key);
+        if (action != null) {
+            onActionUp(action, timestampNs);
+        }
+    }
+
+    public void onActionDown(InputAction action, long timestampNs) {
+        if (action == null || session == null || inputBuffer == null) return;
+
+        recordTimestamp(timestampNs);
+
+        switch (action) {
+            case LEFT -> {
+                if (!left) {
+                    left = true;
+                    lastWasLeft = true;
+                    inputBuffer.enqueueAction(InputAction.LEFT, timestampNs);
+                }
+            }
+            case RIGHT -> {
+                if (!right) {
+                    right = true;
+                    lastWasLeft = false;
+                    inputBuffer.enqueueAction(InputAction.RIGHT, timestampNs);
+                }
+            }
+            case SOFT_DROP -> softDrop = true;
+
+            case ROTATE_CCW -> {
+                if (!rotateCCW) {
+                    rotateCCW = true;
+                    lastRotationHeld = RotationDirection.CCW;
+                    inputBuffer.enqueueAction(InputAction.ROTATE_CCW, timestampNs);
+                }
+            }
+            case ROTATE_CW -> {
+                if (!rotateCW) {
+                    rotateCW = true;
+                    lastRotationHeld = RotationDirection.CW;
+                    inputBuffer.enqueueAction(InputAction.ROTATE_CW, timestampNs);
+                }
+            }
+            case ROTATE_180 -> {
+                if (!rotate180) {
+                    rotate180 = true;
+                    lastRotationHeld = RotationDirection.FLIP;
+                    inputBuffer.enqueueAction(InputAction.ROTATE_180, timestampNs);
+                }
+            }
+            case HOLD -> {
+                if (!hold) {
+                    hold = true;
+                    inputBuffer.bufferHold();
+                    inputBuffer.enqueueAction(InputAction.HOLD, timestampNs);
+                }
+            }
+            case HARD_DROP -> {
+                if (!hardDrop) {
+                    hardDrop = true;
+                    inputBuffer.enqueueAction(InputAction.HARD_DROP, timestampNs);
+                }
+            }
+        }
+    }
+
+
+    public void onActionUp(InputAction action, long timestampNs) {
+        if (action == null || inputBuffer == null) return;
+
+        recordTimestamp(timestampNs);
+
+        switch (action) {
+            case LEFT -> left = false;
+            case RIGHT -> right = false;
+            case SOFT_DROP -> softDrop = false;
+
+            case ROTATE_CCW -> rotateCCW = false;
+            case ROTATE_CW -> rotateCW = false;
+            case ROTATE_180 -> rotate180 = false;
+            case HOLD -> {
+                hold = false;
+                inputBuffer.clearHold();
+            }
+            case HARD_DROP -> hardDrop = false;
+        }
+    }
+
+    /* ========================== BUFFER & STATE HELPERS ========================== */
+
+    private long currentClockNs() {
+        long sessionNow = (session != null) ? session.getCurrentTimeNs() : 0L;
+        return Math.max(lastEventTs, sessionNow);
+    }
+
+    private boolean isPieceControllable() {
+        return session != null
+                && session.getPhase().isPlayable()
+                && !session.isSpawning()
+                && !session.isWaitingForClearAnim()
+                && session.getCurrentPiece() != null;
+    }
+
+    private void recordTimestamp(long timestampNs) {
+        if (timestampNs > lastEventTs) {
+            lastEventTs = timestampNs;
+        }
+    }
+
+    private void handleDebugShortcuts(GameKey key) {
+        if (session == null || session.getRuleset() == null) return;
+        switch (key) {
+            case F1 -> session.getRuleset().debugSetLevel(199);
+            case F2 -> session.getRuleset().debugSetLevel(499);
+            case F3 -> session.getRuleset().debugSetLevel(899);
+            case F4 -> session.getRuleset().debugSetLevel(995);
+            case F5 -> session.getRuleset().debugSetLevel(1495);
+            case F6 -> session.getRuleset().debugSetLevel(1995);
+            case F7 -> session.getRuleset().debugSetLevel(2495);
+            default -> {}
+        }
+    }
+
+    private boolean isSessionActive() {
+        return session != null && (session.getPhase().isPlayable() || session.isSpawning());
+    }
+
+    public RotationDirection getHeldIRS() {
+        int heldCount = (rotateCW ? 1 : 0) + (rotateCCW ? 1 : 0) + (rotate180 ? 1 : 0);
+        if (heldCount == 0) return null;
+        if (heldCount > 1 && isRotationHeld(lastRotationHeld)) {
+            return lastRotationHeld;
+        }
+        if (rotate180) return RotationDirection.FLIP;
+        if (rotateCW) return RotationDirection.CW;
+        if (rotateCCW) return RotationDirection.CCW;
+        return null;
+    }
+
+    private boolean isRotationHeld(RotationDirection dir) {
+        return switch (dir) {
+            case CW -> rotateCW;
+            case CCW -> rotateCCW;
+            case FLIP -> rotate180;
+            case NONE -> false;
+        };
+    }
+
+    public int getHorizontal() {
+        if (!isSessionActive()) return 0;
+        if (left && right) return lastWasLeft ? -1 : 1;
+        if (left) return -1;
+        if (right) return 1;
+        return 0;
+    }
+
+    public boolean isSoftDropHeld() {
+        return isSessionActive() && softDrop;
+    }
+
+    public void resetState() {
+        left = false;
+        right = false;
+        softDrop = false;
+        rotateCW = false;
+        rotateCCW = false;
+        rotate180 = false;
+        hardDrop = false;
+        hold = false;
+        lastRotationHeld = RotationDirection.NONE;
+        lastEventTs = 0L;
+        if (inputBuffer != null) {
+            inputBuffer.clearAll();
+        }
+    }
+}

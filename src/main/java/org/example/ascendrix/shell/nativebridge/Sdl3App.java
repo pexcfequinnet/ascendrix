@@ -1,9 +1,10 @@
 package org.example.ascendrix.shell.nativebridge;
 
-import org.example.ascendrix.shell.input.GameKey;
+import org.example.ascendrix.core.profile.GraphicsBackend;
 import org.example.ascendrix.core.profile.PlayerProfile;
 import org.example.ascendrix.shell.StorageAdapter;
-import org.example.ascendrix.core.profile.GraphicsBackend;
+import org.example.ascendrix.shell.input.GameKey;
+import org.example.ascendrix.shell.ui.render.FpsCounter;
 import org.example.ascendrix.shell.ui.render.GameRenderer;
 import org.example.ascendrix.shell.ui.scene.Screen;
 import org.example.ascendrix.shell.ui.scene.ScreenManager;
@@ -23,6 +24,8 @@ import static java.lang.foreign.ValueLayout.*;
 import static org.example.ascendrix.shell.nativebridge.Sdl3Native.*;
 
 public final class Sdl3App {
+    // 1000 FPS hard cap
+    private static final long UNCAPPED_VSYNC_OFF_TARGET_NS = 1_000_000L; // 1000 FPS (use 2_000_000L for 500 FPS)
 
     private static final boolean IS_WINDOWS = System.getProperty("os.name", "")
             .toLowerCase(Locale.ROOT)
@@ -134,7 +137,7 @@ public final class Sdl3App {
             ScreenManager screenManager = new ScreenManager(
                     storageAdapter,
                     playerProfile,
-                    new GameRenderer(),
+                    new GameRenderer(playerProfile::getKeyBindingConfig),
                     () -> fullscreenToggleRequested.set(true),
                     () -> vsyncUpdateRequested.set(true),
                     () -> running.set(false)
@@ -151,8 +154,10 @@ public final class Sdl3App {
             MemorySegment outH = arena.allocate(JAVA_INT);
 
             long lastNs = System.nanoTime();
+            FpsCounter fpsCounter = new FpsCounter();
 
             while (running.get()) {
+                long frameStartNs = System.nanoTime();
                 Screen active = screenManager.getCurrentScreen();
 
                 while ((boolean) SDL_PollEvent.invokeExact(eventBuf)) {
@@ -260,7 +265,6 @@ public final class Sdl3App {
                     applyVsyncSetting(renderer, playerProfile.isVsyncEnabled());
                 }
 
-                // Apply deferred fullscreen toggle outside SDL_PollEvent and let compositor reconfigure
                 if (fullscreenToggleRequested.getAndSet(false)) {
                     applyFullscreenToggle(window, renderer);
                     SDL_Delay.invokeExact(16);
@@ -269,7 +273,8 @@ public final class Sdl3App {
                 }
 
                 long nowNs = System.nanoTime();
-                long dtNs = Math.min(nowNs - lastNs, 100_000_000L);
+                long rawDtNs = nowNs - lastNs;
+                long dtNs = Math.min(rawDtNs, 100_000_000L);
                 lastNs = nowNs;
 
                 active = screenManager.getCurrentScreen();
@@ -280,14 +285,26 @@ public final class Sdl3App {
                     float physW = Math.max(1, outW.get(JAVA_INT, 0));
                     float physH = Math.max(1, outH.get(JAVA_INT, 0));
 
+                    fpsCounter.recordFrame(rawDtNs);
+
                     ui.beginFrame(physW, physH);
                     active.render(ui);
+                    fpsCounter.render(ui, physH);
 
                     boolean ignoredPresent = (boolean) SDL_RenderPresent.invokeExact(renderer);
                 }
 
-                // Yield 4ms (~250 FPS cap) so X11/Wayland compositors can flush frames cleanly
-                SDL_Delay.invokeExact(4);
+                // Frame pacer ONLY goes here at the end of the loop
+                if (!playerProfile.isVsyncEnabled()) {
+                    long deadlineNs = frameStartNs + UNCAPPED_VSYNC_OFF_TARGET_NS;
+                    long remainingNs = deadlineNs - System.nanoTime();
+                    if (remainingNs > 1_500_000L) {
+                        java.util.concurrent.locks.LockSupport.parkNanos(remainingNs - 1_000_000L);
+                    }
+                    while (System.nanoTime() < deadlineNs) {
+                        Thread.onSpinWait();
+                    }
+                }
             }
 
             for (MemorySegment pad : openGamepads.values()) {

@@ -5,6 +5,11 @@ public class HoldSlot {
     private boolean usedThisTurn = false;
     private boolean inProgress = false;
 
+    public void setHeldType(TetrominoType type) {
+        this.heldType = type;
+        this.usedThisTurn = false;
+        this.inProgress = false;
+    }
     public boolean isEmpty() {
         return heldType == null;
     }
@@ -30,4 +35,5 @@ public class HoldSlot {
         usedThisTurn = false;
         inProgress = false;
     }
+
 }

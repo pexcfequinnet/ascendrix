@@ -56,14 +56,10 @@ public enum GraphicsBackend {
         return normalized.linuxVideoHint;
     }
 
-    public String resolveRenderHint() {
-        return renderDriverHint;
-    }
-
     public String resolveRenderHint(boolean isWindows) {
         GraphicsBackend normalized = normalizeForOs(isWindows);
         if (normalized == AUTO) {
-            return isWindows ? "direct3d12,direct3d11" : "opengl";
+            return isWindows ? "direct3d11" : "opengl";
         }
         return normalized.renderDriverHint;
     }

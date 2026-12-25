@@ -8,7 +8,8 @@ public enum GameMode {
     MARATHON("MARATHON", "#66BB6A", false),
     MASTER("MASTER", "#42A5F5", false),
     MASTER_EXTRA("MASTER EXTRA", "#AB47BC", false),
-    OVERDRIVE("OVERDRIVE", "#EF5350", false);
+    OVERDRIVE("OVERDRIVE", "#EF5350", false),
+    TUTORIAL("TUTORIAL", "#26C6DA", false);
 
     private final String displayName;
     private final String accentColor;
@@ -28,6 +29,18 @@ public enum GameMode {
         return accentColor;
     }
 
+    public boolean allowsCustomHandling() {
+        return allowsCustomHandling;
+    }
+
+    public boolean isPseudoMode() {
+        return this == TUTORIAL;
+    }
+
+    public ModeRuleset createRuleset() {
+        return createRuleset(null);
+    }
+
     public ModeRuleset createRuleset(HandlingConfig playerHandling) {
         HandlingConfig resolved = (allowsCustomHandling && playerHandling != null)
                 ? playerHandling
@@ -40,6 +53,7 @@ public enum GameMode {
             case MASTER       -> MasterRuleset.create();
             case MASTER_EXTRA -> MasterExtraRuleset.create();
             case OVERDRIVE    -> OverdriveRuleset.create();
+            case TUTORIAL     -> TutorialRuleset.create();
         };
     }
 }

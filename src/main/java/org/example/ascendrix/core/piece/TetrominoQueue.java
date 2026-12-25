@@ -72,7 +72,19 @@ public class TetrominoQueue {
             preview.add(getNextFromBag());
         }
     }
-
+    public void loadSequence(String sequence) {
+        bag.clear();
+        preview.clear();
+        if (sequence != null && !sequence.isBlank()) {
+            for (char c : sequence.toUpperCase().toCharArray()) {
+                try {
+                    bag.add(TetrominoType.valueOf(String.valueOf(c)));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+        fillPreview();
+    }
     public enum DropType {
         SOFT,
         HARD,

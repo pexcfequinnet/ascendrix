@@ -84,6 +84,9 @@ public class StorageAdapter {
             boolean masterExtraUnlocked = Boolean.TRUE.equals(raw.get("masterExtraUnlocked"))
                     || Boolean.TRUE.equals(raw.get("master11Unlocked"));
             boolean odUnlocked = Boolean.TRUE.equals(raw.get("overdriveUnlocked"));
+            boolean tutorialCompleted = Boolean.TRUE.equals(raw.get("tutorialCompleted"));
+
+
 
             var scores = parseScoreMap(raw.get("scores"));
             var keybinds = parseKeybindMap(raw.get("keybinds"));
@@ -99,7 +102,8 @@ public class StorageAdapter {
                     masterGm,
                     masterExtraGm,
                     masterExtraUnlocked,
-                    odUnlocked
+                    odUnlocked,
+                    tutorialCompleted
             );
 
             if (raw.get("audio") instanceof Map<?, ?> audioMap) {
@@ -137,10 +141,11 @@ public class StorageAdapter {
             data.put("bestSprintTimeMs", profile.getBestSprintTimeMs());
             data.put("bestMarathonScore", profile.getBestMarathonScore());
             data.put("bestUltraScore", profile.getBestUltraScore());
-            data.put("masterGM", profile.isMaster10GM());
-            data.put("masterExtraGM", profile.isMaster11GM());
-            data.put("masterExtraUnlocked", profile.isMaster11Unlocked());
+            data.put("masterGM", profile.isMasterGM());
+            data.put("masterExtraGM", profile.isMasterExtraGM());
+            data.put("masterExtraUnlocked", profile.isMasterExtraUnlocked());
             data.put("overdriveUnlocked", profile.isOverdriveUnlocked());
+            data.put("tutorialCompleted", profile.isTutorialCompleted());
             data.put("handling", serializeHandling(profile.getHandlingConfig()));
             data.put("keybinds", new LinkedHashMap<>(profile.getKeyBindingConfig().toSerializableMap()));
 

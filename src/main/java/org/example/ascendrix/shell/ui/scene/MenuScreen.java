@@ -1,5 +1,6 @@
 package org.example.ascendrix.shell.ui.scene;
 
+import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.shell.input.GameKey;
 import org.example.ascendrix.core.profile.PlayerProfile;
 import org.example.ascendrix.shell.audio.AudioManager;
@@ -24,10 +25,9 @@ public final class MenuScreen implements Screen {
     private static final List<MenuItem> MENU_ITEMS = List.of(
             new MenuItem("PLAY", "SELECT GAME MODE & START RUN", Sdl3UiRenderer.ACCENT_CYAN, false),
             new MenuItem("REPLAY", "WATCH & MANAGE SAVED RUNS", 0xF59E0BFF, false),
-            new MenuItem("SETTINGS", "CONTROLS, GRAPHIC & AUDIO", Sdl3UiRenderer.ACCENT_BLUE, false),
+            new MenuItem("SETTINGS", "CONTROLS, AUDIO & GRAPHIC", Sdl3UiRenderer.ACCENT_BLUE, false),
             new MenuItem("EXIT", "QUIT ASCENDRIX", Sdl3UiRenderer.ACCENT_RED, false)
     );
-
     private final ScreenRouter router;
     private final PlayerProfile profile;
     private final AudioManager audioManager;
@@ -231,12 +231,22 @@ public final class MenuScreen implements Screen {
     private void activateSelection(int index) {
         playUiClick();
         switch (index) {
-            case 0 -> router.showModeSelect(); // PLAY -> opens mode selection screen
-            case 1 -> router.showReplay();     // REPLAY -> opens saved replay browser
-            case 2 -> router.showOptions();    // SETTINGS
-            case 3 -> router.quit();           // EXIT
+            case 0 -> {
+                if (profile != null && profile.isFirstTime()) {
+                    router.startGame(GameMode.TUTORIAL); // Drop new players straight into the interactive board
+                } else {
+                    router.showModeSelect();
+                }
+            }
+            case 1 -> router.showReplay();
+            case 2 -> router.showOptions();
+            case 3 -> router.quit();
             default -> {}
         }
+    }
+
+    private void showStatus(String s, long l) {
+        
     }
 
     private void showStatus() {

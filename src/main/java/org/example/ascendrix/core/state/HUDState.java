@@ -17,11 +17,12 @@ public class HUDState {
     private int combo = 0;
     private int b2bStreak = 0;
     private long clearDisplayUntilNs = 0L;
-    private double gradeProgress = 0.0;
     private boolean rollActive = false;
     private double coolAlpha = 0.0;
     private double regretAlpha = 0.0;
     private boolean rollCleared = false;
+    private double gradeProgress = 0.0;
+    private double gradeValue = Double.NaN;
 
     public void updateStats(int level, int nextLevel, String grade, long timeMs) {
         this.level = level;
@@ -55,30 +56,45 @@ public class HUDState {
         this.gradeProgress = Math.clamp(gradeProgress, 0.0, 1.0);
     }
 
-    public void setRollActive(boolean rollActive) { this.rollActive = rollActive; }
-    public boolean isRollActive()                  { return rollActive; }
+    public double getGradeProgress() {
+        return gradeProgress;
+    }
 
-    public void setCoolAlpha(double coolAlpha)     { this.coolAlpha = Math.clamp(coolAlpha, 0.0, 1.0); }
-    public double getCoolAlpha()                   { return coolAlpha; }
+    public void setGradeValue(double gradeValue) {
+        this.gradeValue = gradeValue;
+    }
 
-    public void setRegretAlpha(double regretAlpha) { this.regretAlpha = Math.clamp(regretAlpha, 0.0, 1.0); }
-    public double getRegretAlpha()                 { return regretAlpha; }
+    public double getGradeValue() {
+        return gradeValue;
+    }
 
+    public boolean hasGradeValue() {
+        return Double.isFinite(gradeValue);
+    }
 
-    public void setRollCleared(boolean rollCleared) { this.rollCleared = rollCleared; }
+    public void setRollActive(boolean rollActive)   { this.rollActive = rollActive; }
+    public boolean isRollActive()                    { return rollActive; }
+
+    public void setCoolAlpha(double coolAlpha)       { this.coolAlpha = Math.clamp(coolAlpha, 0.0, 1.0); }
+    public double getCoolAlpha()                     { return coolAlpha; }
+
+    public void setRegretAlpha(double regretAlpha)   { this.regretAlpha = Math.clamp(regretAlpha, 0.0, 1.0); }
+    public double getRegretAlpha()                   { return regretAlpha; }
+
+    public void setRollCleared(boolean rollCleared)  { this.rollCleared = rollCleared; }
     public boolean isRollCleared()                   { return rollCleared; }
 
-    public int getLevel()                  { return level; }
-    public int getNextLevel()              { return nextLevel; }
-    public String getGrade()               { return grade; }
-    public long getTimeMs()                { return timeMs; }
-    public SpinType getLastSpin()          { return lastSpin; }
-    public int getLastLinesCleared()       { return lastLinesCleared; }
-    public long getClearDisplayUntilNs()   { return clearDisplayUntilNs; }
-    public void setLinesCleared(int linesCleared) { this.linesCleared = Math.max(0, linesCleared); }
-    public int getLinesCleared()                  { return linesCleared; }
-    public void setScore(long score)              { this.score = Math.max(0L, score); }
-    public long getScore()                        { return score; }
-    public void setCombo(int combo)               { this.combo = Math.max(0, combo); }
-    public int getCombo()                         { return combo; }
+    public int getLevel()                            { return level; }
+    public int getNextLevel()                        { return nextLevel; }
+    public String getGrade()                         { return grade; }
+    public long getTimeMs()                          { return timeMs; }
+    public SpinType getLastSpin()                    { return lastSpin; }
+    public int getLastLinesCleared()                 { return lastLinesCleared; }
+    public long getClearDisplayUntilNs()             { return clearDisplayUntilNs; }
+    public void setLinesCleared(int linesCleared)    { this.linesCleared = Math.max(0, linesCleared); }
+    public int getLinesCleared()                     { return linesCleared; }
+    public void setScore(long score)                 { this.score = Math.max(0L, score); }
+    public long getScore()                           { return score; }
+    public void setCombo(int combo)                  { this.combo = Math.max(0, combo); }
+    public int getCombo()                            { return combo; }
 }

@@ -65,10 +65,11 @@ public class ARETimer {
     public void setLineClearDelayNs(long lineClearDelayNs) {
         this.lineClearDelayNs = lineClearDelayNs;
     }
-    public long getCurrentDelayNs() {
-        if (areStartTime == -1L) return 0L;
-        return isLineClear ? lineClearDelayNs : spawnDelayNs;
-    }
+
+//    public long getCurrentDelayNs() {
+//        if (areStartTime == -1L) return 0L;
+//        return isLineClear ? lineClearDelayNs : spawnDelayNs;
+//    }
     public void setClearAnimNs(long clearAnimNs) {
         this.clearAnimNs = clearAnimNs;
     }

@@ -15,7 +15,7 @@ public final class OptionScreen implements Screen {
 
     private static final int ACCENT_ORANGE = 0xFB923CFF;
     private static final int STEP_PCT      = 5;
-    private static final int CONTROL_COUNT = 9;
+    private static final int CONTROL_COUNT = 10;
 
     private static final boolean IS_WINDOWS = System.getProperty("os.name", "")
             .toLowerCase(Locale.ROOT)
@@ -30,14 +30,15 @@ public final class OptionScreen implements Screen {
     private int bgmPct;
     private int sePct;
     private boolean muted;
+    private boolean vsyncEnabled;
 
     private GraphicsBackend startupBackend;
     private GraphicsBackend selectedBackend;
 
     // Focus indices:
     // 0 = MUTE TOGGLE, 1 = MASTER SLIDER, 2 = BGM SLIDER, 3 = SFX SLIDER,
-    // 4 = CONFIGURE KEYBINDS, 5 = TOGGLE FULLSCREEN, 6 = GRAPHICS BACKEND,
-    // 7 = RESET AUDIO, 8 = SAVE & RETURN
+    // 4 = CONFIGURE KEYBINDS, 5 = TOGGLE FULLSCREEN, 6 = VSYNC TOGGLE,
+    // 7 = GRAPHICS BACKEND, 8 = RESET AUDIO, 9 = SAVE & RETURN
     private int focusedControl = 1;
     private int draggingSlider = -1;
     private float mouseX = -1f;
@@ -59,6 +60,7 @@ public final class OptionScreen implements Screen {
 
     private float keybindBtnX, keybindBtnY, keybindBtnW, keybindBtnH;
     private float fullscreenBtnX, fullscreenBtnY, fullscreenBtnW, fullscreenBtnH;
+    private float vsyncBtnX, vsyncBtnY, vsyncBtnW, vsyncBtnH;
     private float backendBtnX, backendBtnY, backendBtnW, backendBtnH;
     private float resetBtnX, resetBtnY, resetBtnW, resetBtnH;
     private float backBtnX, backBtnY, backBtnW, backBtnH;
@@ -73,10 +75,11 @@ public final class OptionScreen implements Screen {
         double initBgm    = (audioManager != null) ? audioManager.getBgmVolume()    : PlayerProfile.DEFAULT_BGM_VOLUME;
         double initSe     = (audioManager != null) ? audioManager.getSeVolume()     : PlayerProfile.DEFAULT_SE_VOLUME;
 
-        this.masterPct = (int) Math.round(initMaster * 100.0);
-        this.bgmPct    = (int) Math.round(initBgm * 100.0);
-        this.sePct     = (int) Math.round(initSe * 100.0);
-        this.muted     = (audioManager != null) && audioManager.isMuted();
+        this.masterPct    = (int) Math.round(initMaster * 100.0);
+        this.bgmPct       = (int) Math.round(initBgm * 100.0);
+        this.sePct        = (int) Math.round(initSe * 100.0);
+        this.muted        = (audioManager != null) && audioManager.isMuted();
+        this.vsyncEnabled = (playerProfile == null) || playerProfile.isVsyncEnabled();
 
         GraphicsBackend loaded = (storageAdapter != null)
                 ? storageAdapter.loadGraphicsBackend()
@@ -93,6 +96,9 @@ public final class OptionScreen implements Screen {
         this.startupBackend = loaded.normalizeForOs(IS_WINDOWS);
         this.selectedBackend = this.startupBackend;
 
+        if (playerProfile != null) {
+            this.vsyncEnabled = playerProfile.isVsyncEnabled();
+        }
         if (audioManager != null) {
             this.masterPct = (int) Math.round(audioManager.getMasterVolume() * 100.0);
             this.bgmPct    = (int) Math.round(audioManager.getBgmVolume() * 100.0);
@@ -114,28 +120,27 @@ public final class OptionScreen implements Screen {
 
         float panelW = 860f;
         float panelX = (vw - panelW) * 0.5f;
-        float curY = 24f;
+        float innerPad = 32f;
+        float innerX = panelX + innerPad;
+        float innerW = panelW - innerPad * 2f;
+        float curY = 18f;
 
         // 1. Page Title
-        ui.drawText("OPTIONS", cx, curY, 32f, ACCENT_ORANGE, Align.CENTER);
-        curY += 46f;
+        ui.drawText("OPTIONS", cx, curY, 30f, ACCENT_ORANGE, Align.CENTER);
+        curY += 40f;
 
         // 2. Audio Volume Card
-        float audioCardH = 282f;
+        float audioCardH = 264f;
         ui.fillRect(panelX, curY, panelW, audioCardH, Sdl3UiRenderer.CARD_BG);
         ui.strokeRect(panelX, curY, panelW, audioCardH, 1.5f, Sdl3UiRenderer.BORDER_SUBTLE);
         ui.fillRect(panelX, curY, panelW, 4f, ACCENT_ORANGE);
 
-        float innerPad = 32f;
-        float innerX = panelX + innerPad;
-        float innerW = panelW - innerPad * 2f;
-
-        ui.drawText("AUDIO VOLUME", innerX, curY + 20f, 17f, ACCENT_ORANGE, Align.LEFT);
+        ui.drawText("AUDIO VOLUME", innerX, curY + 18f, 17f, ACCENT_ORANGE, Align.LEFT);
 
         muteBtnW = 168f;
-        muteBtnH = 34f;
+        muteBtnH = 32f;
         muteBtnX = panelX + panelW - innerPad - muteBtnW;
-        muteBtnY = curY + 12f;
+        muteBtnY = curY + 10f;
 
         boolean hoverMute = Sdl3UiRenderer.hitTest(mouseX, mouseY, muteBtnX, muteBtnY, muteBtnW, muteBtnH);
         int muteFill = muted ? 0x991B1BFF : 0x166534FF;
@@ -146,11 +151,11 @@ public final class OptionScreen implements Screen {
         String[] labels = {"MASTER", "MUSIC (BGM)", "SFX"};
         int[] values = {masterPct, bgmPct, sePct};
         sliderRowW = innerW;
-        sliderRowH = 58f;
+        sliderRowH = 54f;
         stepBtnW = 32f;
         stepBtnH = 28f;
 
-        float rowY = curY + 58f;
+        float rowY = curY + 52f;
         for (int i = 0; i < 3; i++) {
             sliderRowX[i] = innerX;
             sliderRowY[i] = rowY;
@@ -162,10 +167,10 @@ public final class OptionScreen implements Screen {
                     focused ? 1.5f : 1.0f,
                     focused ? ACCENT_ORANGE : Sdl3UiRenderer.BORDER_SUBTLE);
 
-            ui.drawText(labels[i], innerX + 18f, rowY + 20f, 15f,
+            ui.drawText(labels[i], innerX + 18f, rowY + 18f, 15f,
                     Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
 
-            ui.drawText(values[i] + "%", innerX + sliderRowW - 18f, rowY + 20f, 15f,
+            ui.drawText(values[i] + "%", innerX + sliderRowW - 18f, rowY + 18f, 15f,
                     muted ? Sdl3UiRenderer.TEXT_MUTED : ACCENT_ORANGE, Align.RIGHT);
 
             float barY = rowY + (sliderRowH - stepBtnH) * 0.5f;
@@ -187,7 +192,7 @@ public final class OptionScreen implements Screen {
 
             ui.fillRect(trackX[i], trackY[i], trackW, trackH, 0x1E293BFF);
 
-            float ratio = Math.max(0f, Math.min(1f, values[i] / 100f));
+            float ratio = Math.clamp(values[i] / 100f, 0f, 1f);
             float fillW = trackW * ratio;
             int barColor = muted ? Sdl3UiRenderer.TEXT_MUTED : ACCENT_ORANGE;
             if (fillW > 0f) {
@@ -204,56 +209,77 @@ public final class OptionScreen implements Screen {
             rowY += sliderRowH + 10f;
         }
 
-        curY += audioCardH + 18f;
+        curY += audioCardH + 14f;
 
-        // 3. Controls & Display Card
-        float controlsCardH = 184f;
+        // 3. Controls Card
+        float controlsCardH = 96f;
         ui.fillRect(panelX, curY, panelW, controlsCardH, Sdl3UiRenderer.CARD_BG);
         ui.strokeRect(panelX, curY, panelW, controlsCardH, 1.5f, Sdl3UiRenderer.BORDER_SUBTLE);
 
-        ui.drawText("CONTROLS & DISPLAY", innerX, curY + 18f, 17f, ACCENT_ORANGE, Align.LEFT);
+        ui.drawText("CONTROLS", innerX, curY + 16f, 17f, ACCENT_ORANGE, Align.LEFT);
+
+        keybindBtnW = innerW;
+        keybindBtnH = 40f;
+        keybindBtnX = innerX;
+        keybindBtnY = curY + 42f;
+
+        boolean hoverKeybinds = Sdl3UiRenderer.hitTest(mouseX, mouseY, keybindBtnX, keybindBtnY, keybindBtnW, keybindBtnH);
+        drawFittedButton(ui, "CONFIGURE KEYBINDS", keybindBtnX, keybindBtnY, keybindBtnW, keybindBtnH,
+                0x1E293BFF, hoverKeybinds, focusedControl == 4, 16f);
+
+        curY += controlsCardH + 14f;
+
+        // 4. Graphics & Display Card
+        float graphicsCardH = 148f;
+        ui.fillRect(panelX, curY, panelW, graphicsCardH, Sdl3UiRenderer.CARD_BG);
+        ui.strokeRect(panelX, curY, panelW, graphicsCardH, 1.5f, Sdl3UiRenderer.BORDER_SUBTLE);
+
+        ui.drawText("GRAPHICS & DISPLAY", innerX, curY + 16f, 17f, ACCENT_ORANGE, Align.LEFT);
 
         if (selectedBackend != startupBackend) {
-            ui.drawText("RESTART REQUIRED FOR BACKEND CHANGE", panelX + panelW - innerPad, curY + 21f,
+            ui.drawText("RESTART REQUIRED FOR BACKEND CHANGE", panelX + panelW - innerPad, curY + 18f,
                     11f, 0xFBBF24FF, Align.RIGHT);
         }
 
         float subBtnGap = 20f;
-        keybindBtnW = (innerW - subBtnGap) * 0.5f;
-        keybindBtnH = 44f;
-        keybindBtnX = innerX;
-        keybindBtnY = curY + 52f;
+        fullscreenBtnW = (innerW - subBtnGap) * 0.5f;
+        fullscreenBtnH = 40f;
+        fullscreenBtnX = innerX;
+        fullscreenBtnY = curY + 42f;
 
-        fullscreenBtnW = keybindBtnW;
-        fullscreenBtnH = 44f;
-        fullscreenBtnX = keybindBtnX + keybindBtnW + subBtnGap;
-        fullscreenBtnY = keybindBtnY;
+        vsyncBtnW = fullscreenBtnW;
+        vsyncBtnH = 40f;
+        vsyncBtnX = fullscreenBtnX + fullscreenBtnW + subBtnGap;
+        vsyncBtnY = fullscreenBtnY;
 
-        boolean hoverKeybinds = Sdl3UiRenderer.hitTest(mouseX, mouseY, keybindBtnX, keybindBtnY, keybindBtnW, keybindBtnH);
         boolean hoverFullscreen = Sdl3UiRenderer.hitTest(mouseX, mouseY, fullscreenBtnX, fullscreenBtnY, fullscreenBtnW, fullscreenBtnH);
+        boolean hoverVsync      = Sdl3UiRenderer.hitTest(mouseX, mouseY, vsyncBtnX, vsyncBtnY, vsyncBtnW, vsyncBtnH);
 
-        drawFittedButton(ui, "CONFIGURE KEYBINDS", keybindBtnX, keybindBtnY, keybindBtnW, keybindBtnH,
-                0x1E293BFF, hoverKeybinds, focusedControl == 4, 16f);
         drawFittedButton(ui, "FULLSCREEN  [F11]", fullscreenBtnX, fullscreenBtnY, fullscreenBtnW, fullscreenBtnH,
                 0x1E293BFF, hoverFullscreen, focusedControl == 5, 16f);
 
+        int vsyncFill = vsyncEnabled ? 0x166534FF : 0x334155FF;
+        String vsyncLabel = vsyncEnabled ? "VSYNC:  ON" : "VSYNC:  OFF";
+        drawFittedButton(ui, vsyncLabel, vsyncBtnX, vsyncBtnY, vsyncBtnW, vsyncBtnH,
+                vsyncFill, hoverVsync, focusedControl == 6, 16f);
+
         backendBtnW = innerW;
-        backendBtnH = 44f;
+        backendBtnH = 40f;
         backendBtnX = innerX;
-        backendBtnY = keybindBtnY + keybindBtnH + 14f;
+        backendBtnY = fullscreenBtnY + fullscreenBtnH + 10f;
 
         boolean hoverBackend = Sdl3UiRenderer.hitTest(mouseX, mouseY, backendBtnX, backendBtnY, backendBtnW, backendBtnH);
         drawFittedButton(ui, "GRAPHICS BACKEND:  " + selectedBackend.getDisplayName(IS_WINDOWS),
                 backendBtnX, backendBtnY, backendBtnW, backendBtnH,
-                0x164E63FF, hoverBackend, focusedControl == 6, 15f);
+                0x164E63FF, hoverBackend, focusedControl == 7, 15f);
 
-        curY += controlsCardH + 22f;
+        curY += graphicsCardH + 18f;
 
-        // 4. Bottom Action Bar
+        // 5. Bottom Action Bar
         resetBtnW = 240f;
-        resetBtnH = 46f;
+        resetBtnH = 44f;
         backBtnW  = 270f;
-        backBtnH  = 46f;
+        backBtnH  = 44f;
         float actionGap = 24f;
         float totalActionW = resetBtnW + actionGap + backBtnW;
 
@@ -266,9 +292,9 @@ public final class OptionScreen implements Screen {
         boolean hoverBack  = Sdl3UiRenderer.hitTest(mouseX, mouseY, backBtnX, backBtnY, backBtnW, backBtnH);
 
         drawFittedButton(ui, "RESET AUDIO", resetBtnX, resetBtnY, resetBtnW, resetBtnH,
-                0x334155FF, hoverReset, focusedControl == 7, 16f);
+                0x334155FF, hoverReset, focusedControl == 8, 16f);
         drawFittedButton(ui, "SAVE & RETURN", backBtnX, backBtnY, backBtnW, backBtnH,
-                0xC2410CFF, hoverBack, focusedControl == 8, 16f);
+                0xC2410CFF, hoverBack, focusedControl == 9, 16f);
     }
 
     private static void drawFittedButton(Sdl3UiRenderer ui,
@@ -316,26 +342,26 @@ public final class OptionScreen implements Screen {
             case LEFT, A -> {
                 if (focusedControl >= 1 && focusedControl <= 3) {
                     adjustChannel(focusedControl - 1, -STEP_PCT, true);
-                } else if (focusedControl == 5) {
-                    focusedControl = 4;
-                    playUiClick();
                 } else if (focusedControl == 6) {
+                    focusedControl = 5;
+                    playUiClick();
+                } else if (focusedControl == 7) {
                     cycleGraphicsBackend();
-                } else if (focusedControl == 8) {
-                    focusedControl = 7;
+                } else if (focusedControl == 9) {
+                    focusedControl = 8;
                     playUiClick();
                 }
             }
             case RIGHT, D -> {
                 if (focusedControl >= 1 && focusedControl <= 3) {
                     adjustChannel(focusedControl - 1, STEP_PCT, true);
-                } else if (focusedControl == 4) {
-                    focusedControl = 5;
+                } else if (focusedControl == 5) {
+                    focusedControl = 6;
                     playUiClick();
-                } else if (focusedControl == 6) {
-                    cycleGraphicsBackend();
                 } else if (focusedControl == 7) {
-                    focusedControl = 8;
+                    cycleGraphicsBackend();
+                } else if (focusedControl == 8) {
+                    focusedControl = 9;
                     playUiClick();
                 }
             }
@@ -389,15 +415,18 @@ public final class OptionScreen implements Screen {
         } else if (Sdl3UiRenderer.hitTest(vx, vy, fullscreenBtnX, fullscreenBtnY, fullscreenBtnW, fullscreenBtnH)) {
             focusedControl = 5;
             activateControl(5);
-        } else if (Sdl3UiRenderer.hitTest(vx, vy, backendBtnX, backendBtnY, backendBtnW, backendBtnH)) {
+        } else if (Sdl3UiRenderer.hitTest(vx, vy, vsyncBtnX, vsyncBtnY, vsyncBtnW, vsyncBtnH)) {
             focusedControl = 6;
             activateControl(6);
-        } else if (Sdl3UiRenderer.hitTest(vx, vy, resetBtnX, resetBtnY, resetBtnW, resetBtnH)) {
+        } else if (Sdl3UiRenderer.hitTest(vx, vy, backendBtnX, backendBtnY, backendBtnW, backendBtnH)) {
             focusedControl = 7;
             activateControl(7);
-        } else if (Sdl3UiRenderer.hitTest(vx, vy, backBtnX, backBtnY, backBtnW, backBtnH)) {
+        } else if (Sdl3UiRenderer.hitTest(vx, vy, resetBtnX, resetBtnY, resetBtnW, resetBtnH)) {
             focusedControl = 8;
             activateControl(8);
+        } else if (Sdl3UiRenderer.hitTest(vx, vy, backBtnX, backBtnY, backBtnW, backBtnH)) {
+            focusedControl = 9;
+            activateControl(9);
         }
     }
 
@@ -426,10 +455,25 @@ public final class OptionScreen implements Screen {
                     router.toggleFullscreen();
                 }
             }
-            case 6 -> cycleGraphicsBackend();
-            case 7 -> resetAudioDefaults();
-            case 8 -> exitToMenu();
+            case 6 -> toggleVsync();
+            case 7 -> cycleGraphicsBackend();
+            case 8 -> resetAudioDefaults();
+            case 9 -> exitToMenu();
             default -> {}
+        }
+    }
+
+    private void toggleVsync() {
+        vsyncEnabled = !vsyncEnabled;
+        playUiClick();
+        if (playerProfile != null) {
+            playerProfile.setVsyncEnabled(vsyncEnabled);
+            if (storageAdapter != null) {
+                storageAdapter.saveProfile(playerProfile);
+            }
+        }
+        if (router != null) {
+            router.toggleVsync();
         }
     }
 
@@ -511,6 +555,7 @@ public final class OptionScreen implements Screen {
 
     private void syncProfileSettings() {
         if (playerProfile == null) return;
+        playerProfile.setVsyncEnabled(vsyncEnabled);
         if (audioManager != null) {
             playerProfile.setMasterVolume(audioManager.getMasterVolume());
             playerProfile.setBgmVolume(audioManager.getBgmVolume());

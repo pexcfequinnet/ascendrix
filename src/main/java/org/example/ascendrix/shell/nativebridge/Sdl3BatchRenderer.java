@@ -117,10 +117,15 @@ public final class Sdl3BatchRenderer implements Sdl3UiRenderer {
         }
     }
 
+    private float effectiveGlyphSizeV(float sizePx) {
+        float physScale = Math.max(1.0f, viewport.toPhysicalSize(sizePx) / BASE_GLYPH_PX);
+        return (physScale * BASE_GLYPH_PX) / Math.max(0.0001f, viewport.scale);
+    }
+
     @Override
     public float measureTextWidth(String text, float sizePx) {
         if (text == null || text.isEmpty()) return 0f;
-        return text.length() * sizePx;
+        return text.length() * effectiveGlyphSizeV(sizePx);
     }
 
     @Override

@@ -1,12 +1,12 @@
 package org.example.ascendrix.shell.ui.scene;
 
-import org.example.ascendrix.shell.input.GameKey;
 import org.example.ascendrix.core.mechanics.HandlingConfig;
 import org.example.ascendrix.core.mode.GameMode;
 import org.example.ascendrix.core.profile.PlayerProfile;
 import org.example.ascendrix.core.profile.ScoreRecord;
 import org.example.ascendrix.shell.audio.AudioManager;
 import org.example.ascendrix.shell.audio.SoundEffect;
+import org.example.ascendrix.shell.input.GameKey;
 import org.example.ascendrix.shell.ui.render.BaseHUDRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer;
 import org.example.ascendrix.shell.ui.render.Sdl3UiRenderer.Align;
@@ -49,7 +49,7 @@ public final class ModeDetailScreen implements Screen {
 
     // Focus & mouse interaction state
     // For SPRINT: 0 = DAS, 1 = ARR, 2 = SDF, 3 = RESET, 4 = START, 5 = BACK
-    // For other modes: 0 = START (if unlocked), 1 = BACK
+    // For other modes: 0 = START (if unlocked), 1 = BACK / SKIP TUTORIAL
     private int focusedControl;
     private int draggingSlider = -1; // 0 = DAS, 1 = ARR, 2 = SDF
     private float mouseX = -1f;
@@ -78,7 +78,7 @@ public final class ModeDetailScreen implements Screen {
         this.profile = router.getPlayerProfile();
         this.audioManager = router.getAudioManager();
         this.isUnlocked = (profile == null) || profile.isModeUnlocked(mode);
-        this.accentRgba = parseHexColor(mode.getAccentColor(), Sdl3UiRenderer.ACCENT_CYAN);
+        this.accentRgba = parseHexColor(mode.getAccentColor());
 
         if (mode == GameMode.SPRINT) {
             HandlingConfig current = router.getPlayerHandling();
@@ -114,26 +114,32 @@ public final class ModeDetailScreen implements Screen {
         ui.fillBackdrop(Sdl3UiRenderer.BG_DARK);
 
         // 1. Header Banner
-        float headerW = 1040f;
-        float headerH = 74f;
+        float headerW = 1060f;
+        float headerH = 76f;
         float headerX = (vw - headerW) * 0.5f;
-        float headerY = 30f;
+        float headerY = 28f;
 
         int headerAccent = isUnlocked ? accentRgba : Sdl3UiRenderer.TEXT_MUTED;
         ui.fillRect(headerX, headerY, headerW, headerH, Sdl3UiRenderer.CARD_BG);
         ui.strokeRect(headerX, headerY, headerW, headerH, 1.5f, Sdl3UiRenderer.BORDER_SUBTLE);
         ui.fillRect(headerX, headerY, headerW, 4f, headerAccent);
 
-        String titleText = isUnlocked
-                ? mode.getDisplayName() + " MODE"
-                : mode.getDisplayName() + " MODE  [LOCKED]";
-        ui.drawText(titleText, cx, headerY + 21f, 30f, headerAccent, Align.CENTER);
+        String titleText;
+        if (mode == GameMode.TUTORIAL) {
+            titleText = "INTERACTIVE TUTORIAL";
+        } else if (isUnlocked) {
+            titleText = mode.getDisplayName() + " MODE";
+        } else {
+            titleText = mode.getDisplayName() + " MODE  [LOCKED]";
+        }
+        drawFittedText(ui, titleText, cx, headerY + headerH * 0.5f + 2f,
+                headerW - 64f, 28f, headerAccent, Align.CENTER);
 
         // 2. Two-Column Content Area
-        float contentY = headerY + headerH + 22f;
-        float contentH = 492f;
-        float colGap = 28f;
-        float leftW = 470f;
+        float contentY = headerY + headerH + 20f;
+        float contentH = 496f;
+        float colGap = 32f;
+        float leftW = 490f;
         float rightW = headerW - leftW - colGap;
         float leftX = headerX;
         float rightX = leftX + leftW + colGap;
@@ -142,12 +148,12 @@ public final class ModeDetailScreen implements Screen {
         renderLeaderboardPanel(ui, rightX, contentY, rightW, contentH);
 
         // 3. Bottom Action Bar
-        float footerY = contentY + contentH + 24f;
-        playBtnW = 240f;
+        float footerY = contentY + contentH + 22f;
+        playBtnW = (mode == GameMode.TUTORIAL) ? 290f : 250f;
         playBtnH = 48f;
-        backBtnW = 250f;
+        backBtnW = 260f;
         backBtnH = 48f;
-        float btnGap = 24f;
+        float btnGap = 28f;
         float totalFooterW = playBtnW + btnGap + backBtnW;
 
         playBtnX = cx - totalFooterW * 0.5f;
@@ -162,17 +168,22 @@ public final class ModeDetailScreen implements Screen {
         boolean hoverBack = Sdl3UiRenderer.hitTest(mouseX, mouseY, backBtnX, backBtnY, backBtnW, backBtnH);
 
         if (isUnlocked) {
-            ui.drawButton("START GAME", playBtnX, playBtnY, playBtnW, playBtnH,
-                    darken(accentRgba, 0.25f), hoverPlay, focusedControl == startFocusIdx);
+            String startLabel = (mode == GameMode.TUTORIAL) ? "START TUTORIAL" : "START GAME";
+            drawFittedButton(ui, startLabel, playBtnX, playBtnY, playBtnW, playBtnH,
+                    darken(accentRgba), hoverPlay, focusedControl == startFocusIdx, 15f);
         } else {
             ui.fillRect(playBtnX, playBtnY, playBtnW, playBtnH, 0x1E2430FF);
             ui.strokeRect(playBtnX, playBtnY, playBtnW, playBtnH, 1.0f, Sdl3UiRenderer.BORDER_SUBTLE);
-            ui.drawText("LOCKED", playBtnX + playBtnW * 0.5f, playBtnY + 15f, 18f,
-                    Sdl3UiRenderer.TEXT_MUTED, Align.CENTER);
+            drawFittedText(ui, "LOCKED", playBtnX + playBtnW * 0.5f, playBtnY + playBtnH * 0.5f,
+                    playBtnW - 24f, 15f, Sdl3UiRenderer.TEXT_MUTED, Align.CENTER);
         }
 
-        ui.drawButton("BACK TO MENU", backBtnX, backBtnY, backBtnW, backBtnH,
-                0x283244FF, hoverBack, focusedControl == backFocusIdx);
+        boolean tutorialDone = (profile != null && profile.isTutorialCompleted());
+        String secondaryLabel = (mode == GameMode.TUTORIAL && !tutorialDone)
+                ? "SKIP TUTORIAL"
+                : "BACK TO MENU";
+        drawFittedButton(ui, secondaryLabel, backBtnX, backBtnY, backBtnW, backBtnH,
+                0x283244FF, hoverBack, focusedControl == backFocusIdx, 15f);
     }
 
     /* ========================== LEFT PANEL: CONFIG & UNLOCKS ========================== */
@@ -181,12 +192,13 @@ public final class ModeDetailScreen implements Screen {
         ui.fillRect(x, y, w, h, Sdl3UiRenderer.CARD_BG);
         ui.strokeRect(x, y, w, h, 1.5f, Sdl3UiRenderer.BORDER_SUBTLE);
 
-        float pad = 24f;
+        float pad = 26f;
         float innerW = w - pad * 2f;
-        float curY = y + 20f;
+        float curY = y + 22f;
 
         ui.drawText("CONFIGURATION", x + pad, curY, 15f, Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
-        curY += 32f;
+        ui.fillRect(x + pad, curY + 24f, innerW, 1f, Sdl3UiRenderer.BORDER_SUBTLE);
+        curY += 38f;
 
         if (mode == GameMode.SPRINT) {
             renderSprintHandlingControls(ui, x + pad, curY, innerW, accent);
@@ -197,32 +209,52 @@ public final class ModeDetailScreen implements Screen {
 
     private void renderFixedRulesetSpecs(Sdl3UiRenderer ui, float x, float y, float w) {
         List<String[]> specs = new ArrayList<>();
-        if (mode == GameMode.MASTER_EXTRA || mode == GameMode.OVERDRIVE) {
-            specs.add(new String[]{"START LEVEL", "0"});
-        } else if (mode != GameMode.ULTRA) {
-            specs.add(new String[]{"START LEVEL", "1"});
+        if (mode == GameMode.TUTORIAL) {
+            boolean done = (profile != null && profile.isTutorialCompleted());
+            specs.add(new String[]{"STATUS", done ? "COMPLETED" : "NEW PLAYER"});
+            specs.add(new String[]{"CURRICULUM", "6 INTERACTIVE STEPS"});
+            specs.add(new String[]{"GRAVITY", "1/60 G (RELAXED)"});
+            specs.add(new String[]{"LOCK DELAY", "750 ms"});
+            specs.add(new String[]{"ROTATION", "SRS+"});
+        } else {
+            if (mode == GameMode.MASTER_EXTRA || mode == GameMode.OVERDRIVE) {
+                specs.add(new String[]{"START LEVEL", "0"});
+            } else if (mode != GameMode.ULTRA) {
+                specs.add(new String[]{"START LEVEL", "1"});
+            }
+            specs.add(new String[]{"DAS", "AUTO (TIERED)"});
+            specs.add(new String[]{"ARR", "AUTO (TIERED)"});
+            specs.add(new String[]{"ROTATION", "SRS+"});
         }
-        specs.add(new String[]{"DAS", "AUTO (TIERED)"});
-        specs.add(new String[]{"ARR", "AUTO (TIERED)"});
-        specs.add(new String[]{"ROTATION", "SRS+"});
 
-        float rowH = 38f;
+        float rowH = 48f;
+        float rowGap = 12f;
+        float maxKeyW = 152f;
+        float maxValW = Math.max(80f, w - maxKeyW - 36f);
+
         for (String[] pair : specs) {
             ui.fillRect(x, y, w, rowH, 0x0F131CFF);
             ui.strokeRect(x, y, w, rowH, 1.0f, Sdl3UiRenderer.BORDER_SUBTLE);
-            ui.drawText(pair[0], x + 14f, y + 11f, 14f, Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
-            ui.drawText(pair[1], x + w - 14f, y + 11f, 14f, Sdl3UiRenderer.TEXT_PRIMARY, Align.RIGHT);
-            y += rowH + 8f;
+
+            float rowCenterY = y + rowH * 0.5f;
+            drawFittedText(ui, pair[0], x + 16f, rowCenterY, maxKeyW, 13f,
+                    Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
+            drawFittedText(ui, pair[1], x + w - 16f, rowCenterY, maxValW, 13.5f,
+                    Sdl3UiRenderer.TEXT_PRIMARY, Align.RIGHT);
+            y += rowH + rowGap;
         }
     }
 
     private void renderSprintHandlingControls(Sdl3UiRenderer ui, float x, float y, float w, int accent) {
         // Target header pill
-        ui.fillRect(x, y, w, 34f, 0x0F131CFF);
-        ui.strokeRect(x, y, w, 34f, 1.0f, Sdl3UiRenderer.BORDER_SUBTLE);
-        ui.drawText("OBJECTIVE", x + 14f, y + 9f, 13f, Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
-        ui.drawText("CLEAR 40 LINES", x + w - 14f, y + 9f, 13f, accent, Align.RIGHT);
-        y += 46f;
+        float objH = 38f;
+        ui.fillRect(x, y, w, objH, 0x0F131CFF);
+        ui.strokeRect(x, y, w, objH, 1.0f, Sdl3UiRenderer.BORDER_SUBTLE);
+        drawFittedText(ui, "OBJECTIVE", x + 16f, y + objH * 0.5f, 140f, 13f,
+                Sdl3UiRenderer.TEXT_SECONDARY, Align.LEFT);
+        drawFittedText(ui, "CLEAR 40 LINES", x + w - 16f, y + objH * 0.5f, w - 180f, 13f,
+                accent, Align.RIGHT);
+        y += objH + 12f;
 
         String[] names = {"DAS", "ARR", "SDF"};
         double[] values = {dasF, arrF, sdfF};
@@ -232,7 +264,7 @@ public final class ModeDetailScreen implements Screen {
 
         sliderCardW = w;
         sliderCardH = 82f;
-        stepBtnW = 30f;
+        stepBtnW = 32f;
         stepBtnH = 26f;
 
         for (int i = 0; i < 3; i++) {
@@ -247,15 +279,15 @@ public final class ModeDetailScreen implements Screen {
                     focused ? accent : Sdl3UiRenderer.BORDER_SUBTLE);
 
             // Label & Live Frame/ms Readout
-            ui.drawText(names[i], x + 14f, y + 12f, 15f, Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
-            ui.drawText(formatFrameValue(values[i], zeroInstant[i]),
-                    x + sliderCardW - 14f, y + 12f, 14f, accent, Align.RIGHT);
+            ui.drawText(names[i], x + 16f, y + 12f, 14f, Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
+            drawFittedText(ui, formatFrameValue(values[i], zeroInstant[i]),
+                    x + sliderCardW - 16f, y + 19f, sliderCardW - 110f, 13.5f, accent, Align.RIGHT);
 
             // [-] [====Track====] [+]
             float barY = y + 44f;
-            minusBtnX[i] = x + 14f;
+            minusBtnX[i] = x + 16f;
             minusBtnY[i] = barY;
-            plusBtnX[i] = x + sliderCardW - 14f - stepBtnW;
+            plusBtnX[i] = x + sliderCardW - 16f - stepBtnW;
             plusBtnY[i] = barY;
 
             boolean hoverMinus = Sdl3UiRenderer.hitTest(mouseX, mouseY, minusBtnX[i], minusBtnY[i], stepBtnW, stepBtnH);
@@ -264,8 +296,8 @@ public final class ModeDetailScreen implements Screen {
             drawMiniStepButton(ui, "-", minusBtnX[i], minusBtnY[i], stepBtnW, stepBtnH, hoverMinus);
             drawMiniStepButton(ui, "+", plusBtnX[i], plusBtnY[i], stepBtnW, stepBtnH, hoverPlus);
 
-            trackX[i] = minusBtnX[i] + stepBtnW + 12f;
-            trackW = plusBtnX[i] - 12f - trackX[i];
+            trackX[i] = minusBtnX[i] + stepBtnW + 14f;
+            trackW = plusBtnX[i] - 14f - trackX[i];
             trackH = 8f;
             trackY[i] = barY + (stepBtnH - trackH) * 0.5f;
 
@@ -293,12 +325,12 @@ public final class ModeDetailScreen implements Screen {
 
         // Reset Defaults Button
         resetBtnW = w;
-        resetBtnH = 38f;
+        resetBtnH = 40f;
         resetBtnX = x;
         resetBtnY = y + 4f;
         boolean hoverReset = Sdl3UiRenderer.hitTest(mouseX, mouseY, resetBtnX, resetBtnY, resetBtnW, resetBtnH);
-        ui.drawButton("RESET HANDLING DEFAULTS", resetBtnX, resetBtnY, resetBtnW, resetBtnH,
-                0x242D3DFF, hoverReset, focusedControl == 3);
+        drawFittedButton(ui, "RESET HANDLING DEFAULTS", resetBtnX, resetBtnY, resetBtnW, resetBtnH,
+                0x242D3DFF, hoverReset, focusedControl == 3, 14f);
     }
 
     private void drawMiniStepButton(Sdl3UiRenderer ui, String text, float x, float y, float w, float h, boolean hovered) {
@@ -307,53 +339,55 @@ public final class ModeDetailScreen implements Screen {
         ui.drawText(text, x + w * 0.5f, y + 5f, 15f, Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
     }
 
-
-
-    private float drawRequirementRow(Sdl3UiRenderer ui, float x, float y, float maxWidth, boolean met, String text) {
-        String prefix = met ? "[OK] " : "[  ] ";
-        int color = met ? Sdl3UiRenderer.ACCENT_GREEN : Sdl3UiRenderer.TEXT_SECONDARY;
-        drawFittedText(ui, prefix + text, x, y + 7f, maxWidth, 13f, color, Align.LEFT);
-        return y + 22f;
-    }
-
-    /* ========================== RIGHT PANEL: TOP 10 LEADERBOARD ========================== */
+    /* ========================== RIGHT PANEL: LEADERBOARD / TUTORIAL ========================== */
 
     private void renderLeaderboardPanel(Sdl3UiRenderer ui, float x, float y, float w, float h) {
+        if (mode == GameMode.TUTORIAL) {
+            renderTutorialCurriculumPanel(ui, x, y, w, h);
+            return;
+        }
+
         ui.fillRect(x, y, w, h, Sdl3UiRenderer.CARD_BG);
         ui.strokeRect(x, y, w, h, 1.5f, Sdl3UiRenderer.BORDER_SUBTLE);
 
-        float pad = 24f;
-        float curY = y + 20f;
+        float pad = 26f;
+        float rowW = w - pad * 2f;
+        float curY = y + 22f;
 
         ui.drawText("HIGH SCORES  (TOP 10)", x + pad, curY, 15f, Sdl3UiRenderer.ACCENT_GOLD, Align.LEFT);
-        curY += 32f;
+        ui.fillRect(x + pad, curY + 24f, rowW, 1f, Sdl3UiRenderer.BORDER_SUBTLE);
+        curY += 38f;
 
         List<ScoreRecord> topScores = (profile != null) ? profile.getTopScores(mode.name()) : List.of();
-        float rowW = w - pad * 2f;
-        float rowH = 38f;
-        float rowGap = 4f;
+        float rowH = 36f;
+        float rowGap = 5f;
 
         if (topScores.isEmpty()) {
-            float emptyH = 140f;
+            float emptyH = 152f;
             float boxCenterX = x + pad + rowW * 0.5f;
-            float innerTextW = rowW - 36f;
+            float innerTextW = rowW - 40f;
 
             ui.fillRect(x + pad, curY, rowW, emptyH, 0x0F131CFF);
             ui.strokeRect(x + pad, curY, rowW, emptyH, 1.0f, Sdl3UiRenderer.BORDER_SUBTLE);
 
-            drawFittedText(ui, "NO RECORDS YET", boxCenterX, curY + 50f, innerTextW, 18f,
+            drawFittedText(ui, "NO RECORDS YET", boxCenterX, curY + 52f, innerTextW, 18f,
                     Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
             drawFittedText(ui,
                     isUnlocked
                             ? "Complete a run to claim the #1 spot."
                             : "Unlock this mode to record scores.",
-                    boxCenterX, curY + 86f, innerTextW, 13f,
+                    boxCenterX, curY + 94f, innerTextW, 13f,
                     Sdl3UiRenderer.TEXT_SECONDARY, Align.CENTER);
             return;
         }
 
+        float primaryColOffset = 82f;
+        float maxSecondaryW = 150f;
+        float maxPrimaryW = Math.max(80f, rowW - primaryColOffset - maxSecondaryW - 28f);
+
         for (int i = 0; i < LEADERBOARD_SLOTS; i++) {
             float ry = curY + i * (rowH + rowGap);
+            float rowCenterY = ry + rowH * 0.5f;
             int rowBg = (i % 2 == 0) ? 0x0F131CFF : 0x151B28FF;
             ui.fillRect(x + pad, ry, rowW, rowH, rowBg);
 
@@ -365,7 +399,7 @@ public final class ModeDetailScreen implements Screen {
             };
 
             String rankStr = String.format("#%d", i + 1);
-            ui.drawText(rankStr, x + pad + 14f, ry + 11f, 14f, rankColor, Align.LEFT);
+            drawFittedText(ui, rankStr, x + pad + 16f, rowCenterY, 52f, 13.5f, rankColor, Align.LEFT);
 
             if (i < topScores.size()) {
                 ScoreRecord record = topScores.get(i);
@@ -393,13 +427,54 @@ public final class ModeDetailScreen implements Screen {
                     }
                 }
 
-                ui.drawText(primaryStat, x + pad + 62f, ry + 11f, 14f,
-                        primaryColor, Align.LEFT);
-                ui.drawText(secondaryStat, x + pad + rowW - 14f, ry + 11f, 14f,
-                        Sdl3UiRenderer.ACCENT_CYAN, Align.RIGHT);
+                drawFittedText(ui, primaryStat, x + pad + primaryColOffset, rowCenterY,
+                        maxPrimaryW, 14f, primaryColor, Align.LEFT);
+                drawFittedText(ui, secondaryStat, x + pad + rowW - 16f, rowCenterY,
+                        maxSecondaryW, 13.5f, Sdl3UiRenderer.ACCENT_CYAN, Align.RIGHT);
             } else {
-                ui.drawText("---", x + pad + 62f, ry + 11f, 14f, Sdl3UiRenderer.TEXT_MUTED, Align.LEFT);
+                drawFittedText(ui, "---", x + pad + primaryColOffset, rowCenterY,
+                        maxPrimaryW, 13.5f, Sdl3UiRenderer.TEXT_MUTED, Align.LEFT);
             }
+        }
+    }
+
+    private void renderTutorialCurriculumPanel(Sdl3UiRenderer ui, float x, float y, float w, float h) {
+        ui.fillRect(x, y, w, h, Sdl3UiRenderer.CARD_BG);
+        ui.strokeRect(x, y, w, h, 1.5f, Sdl3UiRenderer.BORDER_SUBTLE);
+
+        float pad = 26f;
+        float curY = y + 22f;
+        float rowW = w - pad * 2f;
+
+        ui.drawText("LESSON CURRICULUM  (6 STEPS)", x + pad, curY, 15f, accentRgba, Align.LEFT);
+        ui.fillRect(x + pad, curY + 24f, rowW, 1f, Sdl3UiRenderer.BORDER_SUBTLE);
+        curY += 38f;
+
+        String[][] lessons = {
+                {"STEP 1", "Movement & Hard Drop"},
+                {"STEP 2", "Rotation & SRS Wall Kicks"},
+                {"STEP 3", "Clearing Lines & Combos"},
+                {"STEP 4", "Hold Piece & 4-Line Tetris"},
+                {"STEP 5", "T-Spin Double Setup"},
+                {"STEP 6", "Graduation Free Practice"}
+        };
+
+        float rowH = 56f;
+        float rowGap = 10f;
+        float titleOffsetX = 116f;
+        float maxTitleW = Math.max(120f, rowW - titleOffsetX - 16f);
+
+        for (int i = 0; i < lessons.length; i++) {
+            float ry = curY + i * (rowH + rowGap);
+            float rowCenterY = ry + rowH * 0.5f;
+            int rowBg = (i % 2 == 0) ? 0x0F131CFF : 0x151B28FF;
+            ui.fillRect(x + pad, ry, rowW, rowH, rowBg);
+            ui.strokeRect(x + pad, ry, rowW, rowH, 1.0f, Sdl3UiRenderer.BORDER_SUBTLE);
+
+            drawFittedText(ui, lessons[i][0], x + pad + 16f, rowCenterY, 84f, 13f,
+                    accentRgba, Align.LEFT);
+            drawFittedText(ui, lessons[i][1], x + pad + titleOffsetX, rowCenterY, maxTitleW, 13.5f,
+                    Sdl3UiRenderer.TEXT_PRIMARY, Align.LEFT);
         }
     }
 
@@ -409,7 +484,7 @@ public final class ModeDetailScreen implements Screen {
     public void onKeyDown(GameKey key, boolean isRepeat) {
         if (key == GameKey.ESCAPE) {
             playUiClick();
-            router.showMenu();
+            exitOrSkipTutorial();
             return;
         }
 
@@ -433,7 +508,7 @@ public final class ModeDetailScreen implements Screen {
                 if (focusedControl == 0 && isUnlocked) {
                     router.startGame(mode);
                 } else {
-                    router.showMenu();
+                    exitOrSkipTutorial();
                 }
             }
             default -> {}
@@ -474,7 +549,7 @@ public final class ModeDetailScreen implements Screen {
                     router.startGame(mode);
                 } else if (focusedControl == 5) {
                     playUiClick();
-                    router.showMenu();
+                    exitOrSkipTutorial();
                 }
             }
             default -> {}
@@ -527,7 +602,7 @@ public final class ModeDetailScreen implements Screen {
             router.startGame(mode);
         } else if (Sdl3UiRenderer.hitTest(vx, vy, backBtnX, backBtnY, backBtnW, backBtnH)) {
             playUiClick();
-            router.showMenu();
+            exitOrSkipTutorial();
         }
     }
 
@@ -535,6 +610,22 @@ public final class ModeDetailScreen implements Screen {
     public void onMouseUp(float vx, float vy, int button) {
         if (button == 1) {
             draggingSlider = -1;
+        }
+    }
+
+    private void exitOrSkipTutorial() {
+        if (mode == GameMode.TUTORIAL) {
+            boolean wasDone = (profile != null && profile.isTutorialCompleted());
+            if (!wasDone) {
+                if (profile != null && profile.markTutorialCompleted() && router.getStorageController() != null) {
+                    router.getStorageController().saveProfile(profile);
+                }
+                router.showModeSelect();
+            } else {
+                router.showMenu();
+            }
+        } else {
+            router.showMenu();
         }
     }
 
@@ -598,6 +689,25 @@ public final class ModeDetailScreen implements Screen {
         ui.drawText(text, vx, centerY - fontPx * 0.5f, fontPx, rgba, align);
     }
 
+    private static void drawFittedButton(Sdl3UiRenderer ui,
+                                         String label,
+                                         float vx,
+                                         float vy,
+                                         float vw,
+                                         float vh,
+                                         int fillRgba,
+                                         boolean hovered,
+                                         boolean focused,
+                                         float maxFontPx) {
+        int bg = hovered ? Sdl3UiRenderer.brighten(fillRgba, 0.14f) : fillRgba;
+        ui.fillRect(vx, vy, vw, vh, bg);
+        int border = (focused || hovered) ? Sdl3UiRenderer.TEXT_PRIMARY : Sdl3UiRenderer.BORDER_SUBTLE;
+        ui.strokeRect(vx, vy, vw, vh, focused ? 2.0f : 1.0f, border);
+
+        drawFittedText(ui, label, vx + vw * 0.5f, vy + vh * 0.5f,
+                Math.max(12f, vw - 32f), maxFontPx, Sdl3UiRenderer.TEXT_PRIMARY, Align.CENTER);
+    }
+
     private void playUiClick() {
         if (audioManager != null) {
             audioManager.playSe(SoundEffect.UI_CLICK);
@@ -625,8 +735,8 @@ public final class ModeDetailScreen implements Screen {
         return Math.round(frames * 1_000_000_000.0 / REFERENCE_FPS);
     }
 
-    private static int parseHexColor(String hex, int fallback) {
-        if (hex == null) return fallback;
+    private static int parseHexColor(String hex) {
+        if (hex == null) return Sdl3UiRenderer.ACCENT_CYAN;
         String clean = hex.startsWith("#") ? hex.substring(1) : hex;
         try {
             if (clean.length() == 6) {
@@ -636,11 +746,11 @@ public final class ModeDetailScreen implements Screen {
                 return (int) Long.parseLong(clean, 16);
             }
         } catch (NumberFormatException ignored) {}
-        return fallback;
+        return Sdl3UiRenderer.ACCENT_CYAN;
     }
 
-    private static int darken(int rgba, float factor) {
-        float keep = Math.max(0f, 1f - factor);
+    private static int darken(int rgba) {
+        float keep = Math.max(0f, 1f - (float) 0.25);
         int r = (int) (((rgba >>> 24) & 0xFF) * keep);
         int g = (int) (((rgba >>> 16) & 0xFF) * keep);
         int b = (int) (((rgba >>> 8) & 0xFF) * keep);

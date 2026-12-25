@@ -80,9 +80,16 @@ public final class GameEndOverlay implements Screen {
     }
 
     private boolean hasSaveButton() {
-        return completedReplay != null && storageAdapter != null;
+        return !mode.isPseudoMode() && completedReplay != null && storageAdapter != null;
     }
 
+    private void exitOverlay() {
+        if (mode != null && mode.isPseudoMode()) {
+            router.showModeSelect();
+        } else {
+            router.showModeDetail(mode);
+        }
+    }
     private int buttonCount() {
         return hasSaveButton() ? 3 : 2;
     }
@@ -117,6 +124,18 @@ public final class GameEndOverlay implements Screen {
         }
         submitted = true;
 
+        if (mode != null && mode.isPseudoMode()) {
+            if (playerProfile.markTutorialCompleted()) {
+                storageAdapter.saveProfile(playerProfile);
+            }
+            return;
+        }
+
+        ScoreRecord record = buildScoreRecord();
+        if (record == null) {
+            return;
+        }
+
         boolean isMasterMode = (mode == GameMode.MASTER || mode == GameMode.MASTER_EXTRA);
         boolean achievedGM = isMasterMode && (
                 isClear
@@ -127,7 +146,7 @@ public final class GameEndOverlay implements Screen {
         storageAdapter.recordAndSaveRun(
                 playerProfile,
                 mode,
-                buildScoreRecord(),
+                record,
                 isClear,
                 achievedGM
         );
@@ -139,6 +158,7 @@ public final class GameEndOverlay implements Screen {
             case MARATHON, ULTRA -> ScoreRecord.forScoreAttack(sortValue, elapsedMs);
             case MASTER, MASTER_EXTRA, OVERDRIVE ->
                     ScoreRecord.forGradeMode((int) sortValue, displayValue, elapsedMs);
+            case TUTORIAL -> null;
         };
     }
 
@@ -189,7 +209,7 @@ public final class GameEndOverlay implements Screen {
         final float cx = boardX + boardW * 0.5f;
         final float textMaxW = boardW - 24f;
         final int statCount = totalStats();
-        final int supportCount = statCount - 1;
+        final int supportCount = Math.max(0, statCount - 1);
 
         int statusColor = isClear ? Sdl3UiRenderer.ACCENT_GREEN : Sdl3UiRenderer.ACCENT_RED;
         int tintColor   = isClear ? 0x0514108C : 0x14070A98;
@@ -207,45 +227,51 @@ public final class GameEndOverlay implements Screen {
         y += 20f;
 
         // Banner Header
-        String title = isClear ? "GAME CLEAR!" : "GAME OVER";
-        float titleFont = fitFontSize(ui, title, 30f, 18f, textMaxW);
+        String title;
+        if (mode == GameMode.TUTORIAL) {
+            title = isClear ? "TUTORIAL COMPLETE!" : "TUTORIAL ENDED";
+        } else {
+            title = isClear ? "GAME CLEAR!" : "GAME OVER";
+        }
+        float titleFont = 26f;
+        float rawTitleW = ui.measureTextWidth(title, titleFont);
+        if (rawTitleW > textMaxW && rawTitleW > 0f) {
+            titleFont = Math.max(15f, titleFont * (textMaxW / rawTitleW));
+        }
         ui.drawText(title, cx + 2f, y + 2f, titleFont, 0x000000B0, Align.CENTER);
         ui.drawText(title, cx, y, titleFont, statusColor, Align.CENTER);
-        y += 36f;
+        y += titleFont + 16f;
 
-        String subtitle = isClear ? "EXCELLENT!" : (isSprintFail ? "INCOMPLETE" : "RUN ENDED");
-        int subColor = isClear ? Sdl3UiRenderer.ACCENT_CYAN : Sdl3UiRenderer.TEXT_MUTED;
-        ui.drawText(subtitle, cx, y, 13f, subColor, Align.CENTER);
-        y += 28f;
+        String formattedTime = BaseHUDRenderer.formatTime(elapsedMs);
 
         // Supporting Stats Block (shown first, silently)
         float supportRowH = 44f;
         float supportBoxH = supportRowH * supportCount;
 
-        ui.fillRect(boardX, y, boardW, supportBoxH, 0x090D1678);
-        ui.fillRect(boardX, y, boardW, 1f, 0xFFFFFF28);
-        ui.fillRect(boardX, y + supportBoxH, boardW, 1f, 0xFFFFFF28);
+        if (supportCount > 0) {
+            ui.fillRect(boardX, y, boardW, supportBoxH, 0x090D1678);
+            ui.fillRect(boardX, y, boardW, 1f, 0xFFFFFF28);
+            ui.fillRect(boardX, y + supportBoxH, boardW, 1f, 0xFFFFFF28);
 
-        String formattedTime = BaseHUDRenderer.formatTime(elapsedMs);
-
-        // Supporting Stat 1
-        if (revealedStats >= 1) {
-            if (mode == GameMode.SPRINT && !isSprintFail) {
-                String ppsText = String.format(Locale.US, "%.2f PPS", pps);
-                drawSupportingRow(ui, "PACE", ppsText, boardX, boardW, y, supportRowH, Sdl3UiRenderer.ACCENT_CYAN);
-            } else {
-                drawSupportingRow(ui, "TIME", formattedTime, boardX, boardW, y, supportRowH, Sdl3UiRenderer.TEXT_PRIMARY);
+            // Supporting Stat 1
+            if (revealedStats >= 1) {
+                if (mode == GameMode.SPRINT && !isSprintFail) {
+                    String ppsText = String.format(Locale.US, "%.2f PPS", pps);
+                    drawSupportingRow(ui, "PACE", ppsText, boardX, boardW, y, supportRowH, Sdl3UiRenderer.ACCENT_CYAN);
+                } else {
+                    drawSupportingRow(ui, "TIME", formattedTime, boardX, boardW, y, supportRowH, Sdl3UiRenderer.TEXT_PRIMARY);
+                }
             }
-        }
 
-        // Supporting Stat 2 (Ultra & 3 TGM modes)
-        if (supportCount >= 2 && revealedStats >= 2) {
-            float rowTop = y + supportRowH;
-            ui.fillRect(boardX, rowTop, boardW, 1f, 0xFFFFFF20);
-            drawSupportingRow(ui, "LINES", String.valueOf(totalLines), boardX, boardW, rowTop, supportRowH, Sdl3UiRenderer.TEXT_PRIMARY);
-        }
+            // Supporting Stat 2 (Ultra & 3 TGM modes)
+            if (supportCount >= 2 && revealedStats >= 2) {
+                float rowTop = y + supportRowH;
+                ui.fillRect(boardX, rowTop, boardW, 1f, 0xFFFFFF20);
+                drawSupportingRow(ui, "LINES", String.valueOf(totalLines), boardX, boardW, rowTop, supportRowH, Sdl3UiRenderer.TEXT_PRIMARY);
+            }
 
-        y += supportBoxH + 10f;
+            y += supportBoxH + 10f;
+        }
 
         // Final Highlighted Hero Stat Showcase (displayed LAST with 1 sound cue)
         float featuredH = 92f;
@@ -258,6 +284,12 @@ public final class GameEndOverlay implements Screen {
                 heroLabel = "RESULT";
                 heroValue = "DNF";
                 heroColor = Sdl3UiRenderer.ACCENT_RED;
+            } else if (mode == GameMode.TUTORIAL) {
+                heroLabel = "STATUS";
+                heroValue = (displayValue == null || displayValue.isBlank())
+                        ? (isClear ? "COMPLETE" : "SKIPPED")
+                        : displayValue;
+                heroColor = statusColor;
             } else if (mode == GameMode.SPRINT) {
                 heroLabel = "CLEAR TIME";
                 heroValue = formattedTime;

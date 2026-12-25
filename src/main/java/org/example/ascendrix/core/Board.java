@@ -1,6 +1,7 @@
 package org.example.ascendrix.core;
 
 import org.example.ascendrix.core.piece.TetrominoType;
+import org.example.ascendrix.core.state.LineClearSnapshot;
 
 import java.util.Arrays;
 
@@ -13,9 +14,44 @@ public class Board {
     private final boolean[][] boneMap = new boolean[ROWS][COLS];
     private final int[] highestOccupiedRow = new int[COLS];
     private FadeMap fadeMap;
-
+    public void clear() {
+        for (int y = 0; y < ROWS; y++) {
+            Arrays.fill(grid[y], null);
+            Arrays.fill(garbageMap[y], false);
+            Arrays.fill(boneMap[y], false);
+        }
+        if (fadeMap != null) {
+            fadeMap.clearTopRows(ROWS);
+        }
+    }
     public Board() {
         Arrays.fill(highestOccupiedRow, ROWS);
+    }
+    // record each wipe before erasing
+    public record WipedRow(
+            long eventId,
+            int row,
+            TetrominoType[] cells,
+            boolean[] garbage,
+            boolean[] bone
+    ) {}
+
+    private long wipeEventSeq = 0L;
+    private final WipedRow[] recentWipedRows = new WipedRow[ROWS];
+
+    private boolean rowHasOccupiedCell(int row) {
+        for (int x = 0; x < COLS; x++) {
+            if (grid[row][x] != null || garbageMap[row][x]) return true;
+        }
+        return false;
+    }
+
+    public long getWipeEventSeq() {
+        return wipeEventSeq;
+    }
+
+    public WipedRow getWipedRow(int row) {
+        return (row >= 0 && row < ROWS) ? recentWipedRows[row] : null;
     }
 
     public void setFadeMap(FadeMap fadeMap) {
@@ -31,17 +67,27 @@ public class Board {
     }
 
     public void updateFade(long now) {
-        if (fadeMap != null) {
-            fadeMap.updateBoardFade(now, grid);
-            for (int y = 0; y < ROWS; y++) {
-                for (int x = 0; x < COLS; x++) {
-                    if (grid[y][x] == null) {
-                        boneMap[y][x] = false;
-                    }
+        if (fadeMap == null) return;
+
+        if (fadeMap.willWipeRow(now)) {
+            int row = fadeMap.getFadeRow();
+            if (row >= 0 && row < ROWS) {
+                if (rowHasOccupiedCell(row)) {
+                    wipeEventSeq++;
+                    recentWipedRows[row] = new WipedRow(
+                            wipeEventSeq,
+                            row,
+                            grid[row].clone(),
+                            garbageMap[row].clone(),
+                            boneMap[row].clone()
+                    );
                 }
+                Arrays.fill(garbageMap[row], false);
+                Arrays.fill(boneMap[row], false);
             }
-            recomputeColumnHeights();
         }
+
+        fadeMap.updateBoardFade(now, grid);
     }
 
     private void recomputeColumnHeights() {
@@ -188,5 +234,45 @@ public class Board {
             if (!isOccupied(row, x)) return false;
         }
         return true;
+    }
+
+    public LineClearSnapshot captureLineClearSnapshot(long eventId,
+                                                      long nowNs,
+                                                      long clearAnimNs,
+                                                      boolean decolorActive) {
+        boolean[] clearedRows = new boolean[ROWS];
+        int clearedCount = 0;
+
+        for (int y = 0; y < ROWS; y++) {
+            if (isRowFull(y)) {
+                clearedRows[y] = true;
+                clearedCount++;
+            }
+        }
+        if (clearedCount == 0) {
+            return null;
+        }
+
+        TetrominoType[][] gridCopy = new TetrominoType[ROWS][COLS];
+        boolean[][] garbageCopy = new boolean[ROWS][COLS];
+        boolean[][] boneCopy = new boolean[ROWS][COLS];
+
+        for (int y = 0; y < ROWS; y++) {
+            System.arraycopy(grid[y], 0, gridCopy[y], 0, COLS);
+            System.arraycopy(garbageMap[y], 0, garbageCopy[y], 0, COLS);
+            System.arraycopy(boneMap[y], 0, boneCopy[y], 0, COLS);
+        }
+
+        return new LineClearSnapshot(
+                eventId,
+                nowNs,
+                clearAnimNs,
+                decolorActive,
+                clearedCount,
+                clearedRows,
+                gridCopy,
+                garbageCopy,
+                boneCopy
+        );
     }
 }
